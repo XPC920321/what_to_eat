@@ -1,0 +1,12 @@
+# 不小心放進來也不會被上傳的檔案
+# APK 簽章金鑰（PWABuilder 給的）
+*.keystore
+*.jks
+signing-key-info.txt
+# 備份檔和 Google Takeout 匯出的收藏
+今天吃什麼備份-*.json
+已儲存的地點.json
+*.csv
+*.zip
+# 測試用的暫存檔
+_*.html

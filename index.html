@@ -1,0 +1,1414 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#E6F4EF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1B1F24" media="(prefers-color-scheme: dark)">
+<meta name="description" content="記住你的口味、找附近的店、推薦食譜，不會每餐都推垃圾食物。">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="今天吃什麼">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;font:14px/1.5 system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>今天吃什麼</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* Layout: one-column phone app, max 480px. Look: lunchbox stickers — thick ink outlines, hard offset shadows,
+   rounded Huninn type, tangerine for actions, sunshine yellow for "selected", mint ground. */
+:root{
+  --bg:#E6F4EF; --surface:#FFFFFF; --surface-2:#F3F7F5; --ink:#2A2833; --muted:#6A6775;
+  --line:#2A2833; --soft:#D5E6DF; --accent:#FF7043; --accent-ink:#FFFFFF; --sun:#FFD54A; --sky:#7CC4F0;
+  --good:#2FA36B; --mid:#E8A317; --junk:#E5533D; --shadow:#2A2833;
+  --display:"Huninn","Noto Sans TC",system-ui,sans-serif;
+  --body:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+  --r:22px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#1B1F24; --surface:#272B33; --surface-2:#30353E; --ink:#F3F0E8; --muted:#ABA8B5;
+  --line:#F3F0E8; --soft:#3A404A; --accent:#FF8A65; --accent-ink:#1B1F24; --sun:#FFD54A; --sky:#7CC4F0;
+  --good:#5CCB92; --mid:#F2BC45; --junk:#F07A68; --shadow:#000000; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#1B1F24; --surface:#272B33; --surface-2:#30353E; --ink:#F3F0E8; --muted:#ABA8B5;
+  --line:#F3F0E8; --soft:#3A404A; --accent:#FF8A65; --accent-ink:#1B1F24; --sun:#FFD54A; --sky:#7CC4F0;
+  --good:#5CCB92; --mid:#F2BC45; --junk:#F07A68; --shadow:#000000; color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55;
+  background-image:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--ink) 9%,transparent) 1px,transparent 0);background-size:18px 18px}
+*{box-sizing:border-box}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+.app{max-width:480px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:18px calc(104px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:18px}
+header.top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.hello{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hello small{font-family:var(--display);color:var(--muted);font-size:14px}
+h1{font-family:var(--display);font-size:28px;line-height:1.2;margin:0;font-weight:400;text-wrap:balance}
+h2{font-family:var(--display);font-weight:400;font-size:21px;margin:0;text-wrap:balance}
+h3{font-family:var(--display);font-size:15px;margin:0;color:var(--muted);font-weight:400}
+.date{font-family:var(--display);background:var(--sun);color:#2A2833;border:2px solid var(--line);border-radius:12px;padding:4px 10px;font-size:13px;white-space:nowrap;transform:rotate(3deg)}
+.sub{color:var(--muted);font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.scroller{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}
+.scroller::-webkit-scrollbar{display:none}
+.scroller .chip{flex:0 0 auto}
+.chip{font-family:var(--display);border:2px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 14px;font-size:14px;line-height:1.3;box-shadow:0 2px 0 var(--shadow);transition:transform .1s}
+.chip:active{transform:translateY(2px);box-shadow:none}
+.chip[aria-pressed="true"]{background:var(--sun);color:#2A2833}
+.chip.no[aria-pressed="true"]{background:var(--junk);color:#fff}
+.grp{display:flex;flex-direction:column;gap:8px}
+.grp>span{font-family:var(--display);font-size:13px;color:var(--muted)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--surface);border:2px solid var(--line);border-radius:18px;padding:4px;gap:4px;box-shadow:3px 3px 0 var(--shadow)}
+.seg button{font-family:var(--display);border:0;background:transparent;border-radius:13px;padding:10px;font-size:16px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.card{background:var(--surface);border:2px solid var(--line);border-radius:var(--r);padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0;box-shadow:4px 4px 0 var(--shadow)}
+.hero{position:relative;padding-top:22px;transform:rotate(-.6deg)}
+.hero .label{position:absolute;top:-14px;left:18px;font-family:var(--display);background:var(--accent);color:var(--accent-ink);border:2px solid var(--line);border-radius:999px;padding:2px 12px;font-size:14px;transform:rotate(-3deg)}
+.hero .top-row{display:flex;gap:14px;align-items:center}
+.plate{flex:0 0 auto;width:84px;height:84px;border-radius:50%;background:var(--sun);border:2px solid var(--line);display:grid;place-items:center;color:#2A2833}
+.plate svg{width:56px;height:56px}
+.plate,.alt .mini,.ritem summary .mini{overflow:hidden}
+.plate img,.alt .mini img,.ritem summary .mini img{width:100%;height:100%;object-fit:cover;display:block}
+.plate:has(img),.alt .mini:has(img),.ritem summary .mini:has(img){background:#FFD54A}
+.hero .name{font-family:var(--display);font-size:30px;line-height:1.2;margin:0;text-wrap:balance;min-width:0;overflow-wrap:anywhere}
+.hero .name.spin{color:var(--muted)}
+.meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+.tag{font-family:var(--display);background:var(--surface-2);border:1.5px solid var(--soft);border-radius:8px;padding:1px 8px;font-size:12.5px;color:var(--ink)}
+.why{font-size:14px;margin:0;background:var(--surface-2);border-radius:14px;padding:8px 12px;position:relative}
+.meter{display:inline-flex;gap:3px;align-items:center}
+.meter i{width:10px;height:10px;border-radius:50%;background:var(--soft);display:block}
+.meter.g i.on{background:var(--good)} .meter.m i.on{background:var(--mid)} .meter.j i.on{background:var(--junk)}
+.hl{font-family:var(--display);font-size:13px}
+.hl.g{color:var(--good)} .hl.m{color:var(--mid)} .hl.j{color:var(--junk)}
+.btn{font-family:var(--display);border:2px solid var(--line);border-radius:16px;padding:12px 14px;font-size:16px;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 3px 0 var(--shadow);transition:transform .1s,box-shadow .1s;background:var(--surface);color:var(--ink)}
+.btn:active{transform:translateY(3px);box-shadow:0 0 0 var(--shadow)}
+.btn.primary{background:var(--accent);color:var(--accent-ink)}
+.btn.ghost{background:var(--sky);color:#2A2833}
+.btn.line{background:var(--surface)}
+.btn:disabled{opacity:.5}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.actions .wide{grid-column:1/-1}
+.alts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.alt{background:var(--surface);border:2px solid var(--line);border-radius:18px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:6px;min-width:0;box-shadow:3px 3px 0 var(--shadow);transition:transform .12s}
+.alt:nth-child(odd){transform:rotate(.8deg)} .alt:nth-child(even){transform:rotate(-.8deg)}
+.alt:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--shadow)}
+.alt b{font-family:var(--display);font-weight:400;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
+.alt .mini{width:40px;height:40px;border-radius:50%;background:var(--surface-2);border:1.5px solid var(--soft);display:grid;place-items:center}
+.alt .mini svg{width:24px;height:24px}
+.notice{font-family:var(--display);border-radius:18px;padding:12px 14px;font-size:14.5px;background:var(--sun);color:#2A2833;border:2px solid var(--line);position:relative}
+.notice::after{content:"";position:absolute;left:28px;bottom:-10px;width:16px;height:16px;background:var(--sun);border-right:2px solid var(--line);border-bottom:2px solid var(--line);transform:rotate(45deg)}
+.balance{display:flex;height:14px;border-radius:8px;overflow:hidden;background:var(--surface-2);border:2px solid var(--line)}
+.balance span{display:block;height:100%}
+.legend{display:flex;gap:14px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}
+.legend b{font-variant-numeric:tabular-nums;color:var(--ink)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+details summary{cursor:pointer;font-family:var(--display);color:var(--accent);list-style:none}
+details summary::-webkit-details-marker{display:none}
+ol,ul{margin:6px 0 0;padding-left:1.3em}
+li{margin:3px 0}
+label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;font-family:var(--display)}
+input[type=text],textarea{font-family:var(--body);border:2px solid var(--line);background:var(--surface);border-radius:14px;padding:11px 12px;width:100%;min-width:0}
+textarea{resize:vertical;min-height:64px}
+nav.tabs{position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;justify-content:center;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));z-index:5;pointer-events:none}
+nav.tabs .in{pointer-events:auto;max-width:420px;width:100%;display:grid;grid-template-columns:repeat(4,1fr);background:var(--surface);border:2px solid var(--line);border-radius:999px;box-shadow:3px 3px 0 var(--shadow);padding:5px}
+nav.tabs button{font-family:var(--display);border:0;background:transparent;border-radius:999px;padding:7px 4px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:0}
+nav.tabs button[aria-current="page"]{background:var(--sun);color:#2A2833}
+nav.tabs svg{width:22px;height:22px}
+.hist{display:flex;flex-direction:column}
+.hist .it{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:2px dashed var(--soft);font-size:14px}
+.hist .it:last-child{border-bottom:0}
+.hist time{font-family:var(--display);color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bars{display:flex;flex-direction:column;gap:9px}
+.bar{display:grid;grid-template-columns:84px 1fr 36px;gap:8px;align-items:center;font-size:13px}
+.bar .t{height:12px;background:var(--surface-2);border:1.5px solid var(--line);border-radius:7px;overflow:hidden}
+.bar .t span{display:block;height:100%;background:var(--accent)}
+.bar em{font-style:normal;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.toast{font-family:var(--display);position:fixed;left:50%;transform:translateX(-50%) rotate(-1deg);bottom:calc(86px + env(safe-area-inset-bottom,0px));background:var(--sun);color:#2A2833;border:2px solid var(--line);box-shadow:3px 3px 0 var(--shadow);padding:10px 16px;border-radius:16px;font-size:15px;z-index:9;max-width:calc(100% - 32px);text-align:center}
+.ob .step{display:flex;flex-direction:column;gap:10px}
+.ob .q{font-family:var(--display);font-size:17px}
+.empty{color:var(--muted);font-size:14px;text-align:center;padding:16px 0;font-family:var(--display)}
+.small{font-size:12.5px;color:var(--muted)}
+.small a{color:var(--accent);font-family:var(--display)}
+.hero-ob{display:flex;gap:14px;align-items:center}
+select,input[type=number],input[type=url]{font-family:var(--body);border:2px solid var(--line);background:var(--surface);color:var(--ink);border-radius:14px;padding:10px 12px;width:100%;min-width:0}
+input[type=file]{width:100%;font-size:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rlist{display:flex;flex-direction:column;gap:14px}
+.ritem summary{display:flex;gap:12px;align-items:center;color:var(--ink);font-family:var(--body)}
+.ritem summary b{font-family:var(--display);font-weight:400;font-size:18px;line-height:1.3;overflow-wrap:anywhere}
+.ritem summary .mini{flex:0 0 auto;width:40px;height:40px;border-radius:50%;background:var(--sun);border:2px solid var(--line);display:grid;place-items:center;color:#2A2833}
+.ritem summary .mini svg{width:28px;height:28px}
+.ritem .body{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.danger{color:var(--junk)}
+.msg{font-family:var(--display);font-size:14px;margin:0}
+@media (prefers-reduced-motion:no-preference){
+  .hero{animation:pop .35s cubic-bezier(.3,1.6,.5,1)}
+  @keyframes pop{from{transform:scale(.92) rotate(-2deg)}to{transform:rotate(-.6deg)}}
+  .plate svg,.hero .plate img{animation:wob 3s ease-in-out infinite}
+  @keyframes wob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+}
+</style>
+
+<div class="app" id="app"></div>
+<nav class="tabs" id="tabs" hidden>
+  <div class="in">
+    <button data-tab="pick" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11.5h17c0 4.7-3.8 8.5-8.5 8.5s-8.5-3.8-8.5-8.5z"/><path d="M9 20.5h6"/><path d="M9.5 3.5c-1 1 1 2 0 3.5M14.5 3.5c-1 1 1 2 0 3.5"/></svg>推薦</button>
+    <button data-tab="recipes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5c-3.5-.5-6.5 0-8.5 1.5z"/><path d="M12 6.5v13"/></svg>食譜</button>
+    <button data-tab="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="3"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg>紀錄</button>
+    <button data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/></svg>喜好</button>
+  </div>
+</nav>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+/* ---------- categories ---------- */
+const GROUPS=[
+ ["台灣味",{tw_bfast:"台式早餐",tw_snack:"台式小吃",tw_rice:"便當飯食",congee:"粥品湯品",hotpot:"火鍋鍋物"}],
+ ["中華料理",{noodle:"麵館",dumpling:"餃子包子",sichuan:"川湘麻辣",canton:"港式粵菜"}],
+ ["日韓",{jp_noodle:"拉麵烏龍",jp_don:"丼飯定食",sushi:"壽司生魚片",kr:"韓式料理"}],
+ ["東南亞・南亞",{thai:"泰式",viet:"越南",indian:"印度南洋"}],
+ ["西式・異國",{brunch:"早午餐",italian:"義式",american:"美式",mexican:"墨西哥",med:"地中海中東"}],
+ ["清爽系",{healthy:"健康餐沙拉",veg:"蔬食"}],
+ ["放縱系",{fast:"速食",fried:"炸物鹹酥雞",bbq:"燒烤燒肉"}],
+ ["點心",{sweet:"甜點甜湯"}],
+];
+const CUISINES=Object.assign({},...GROUPS.map(g=>g[1]));
+const FOREIGN=["kr","thai","viet","indian","italian","american","mexican","med","sushi","jp_don","jp_noodle"];
+const MEALS={b:"早餐",l:"午餐",s:"點心",d:"晚餐",n:"宵夜"};
+const MEAL_KEYS=Object.keys(MEALS).join("");
+/* Inside claude.ai the viewer defines window.claude before any page script runs.
+   Without it this file is running as the standalone web app: GPS, nearby restaurants and Google favorites switch on. */
+const STANDALONE=typeof window.claude==="undefined";
+const KINDS=[["all","不限"],["飯","吃飯"],["麵","吃麵"],["湯","湯・鍋"],["餅","麵包餅類"],["light","清爽輕食"],["foreign","異國料理"]];
+/* dish fields: n 名稱, c 類別, h 健康度 1(重口味)-5(清爽), m 時段, t 標籤(辣 牛 豬 海鮮 素), f 型態(飯 麵 湯 餅 其他), q 地圖搜尋字 */
+const D=(id,n,c,h,m,f,t=[],q)=>({id,n,c,h,m,f,t,q});
+const DISHES=[
+ D("dp","蛋餅＋無糖豆漿","tw_bfast",3,"b","餅",[],"早餐店"),
+ D("fq","飯糰","tw_bfast",3,"b","飯",["豬"],"飯糰"),
+ D("lb","煎蘿蔔糕加蛋","tw_bfast",3,"bs","餅",[],"早餐店"),
+ D("tb","鐵板麵加蛋","tw_bfast",2,"b","麵",["豬"],"早餐店"),
+ D("sw","地瓜＋茶葉蛋＋豆漿","tw_bfast",5,"bs","其他",[],"超商"),
+ D("mt","饅頭夾蛋＋豆漿","tw_bfast",4,"bs","餅",[],"豆漿店"),
+ D("sb","燒餅油條","tw_bfast",2,"b","餅",["素"],"豆漿店"),
+ D("oa","蚵仔煎","tw_snack",2,"ldns","其他",["海鮮"],"蚵仔煎"),
+ D("rw","肉圓","tw_snack",2,"lds","其他",["豬"],"肉圓"),
+ D("ms","米粉湯＋黑白切","tw_snack",3,"ldn","湯",["豬"],"米粉湯"),
+ D("gb","刈包＋四神湯","tw_snack",3,"ldns","餅",["豬"],"刈包"),
+ D("lw","滷味（多選青菜）","tw_snack",3,"dns","其他",[],"滷味"),
+ D("wg","碗粿","tw_snack",3,"bls","飯",["豬"],"碗粿"),
+ D("lr","滷肉飯＋燙青菜","tw_rice",2,"ldn","飯",["豬"],"滷肉飯"),
+ D("cr","雞肉飯＋蛋花湯","tw_rice",3,"ld","飯",[],"雞肉飯"),
+ D("zz","自助餐（多夾青菜）","tw_rice",4,"ld","飯",[],"自助餐"),
+ D("bt","烤雞腿便當","tw_rice",3,"ld","飯",[],"便當"),
+ D("pg","排骨便當","tw_rice",2,"ld","飯",["豬"],"排骨便當"),
+ D("cz","清粥小菜","congee",4,"bdn","飯",[],"清粥小菜"),
+ D("pd","皮蛋瘦肉粥","congee",4,"bdn","飯",["豬"],"粥"),
+ D("my","麻油雞","congee",3,"d","湯",[],"麻油雞"),
+ D("yu","鱸魚湯＋燙青菜","congee",5,"ld","湯",["海鮮"],"鱸魚湯"),
+ D("hp","個人小火鍋（清湯）","hotpot",4,"ld","湯",[],"小火鍋"),
+ D("mh","麻辣鴨血鍋","hotpot",2,"dn","湯",["辣"],"麻辣鍋"),
+ D("ym","羊肉爐／薑母鴨","hotpot",3,"d","湯",[],"薑母鴨"),
+ D("sh","涮涮鍋（多點蔬菜盤）","hotpot",4,"ld","湯",[],"涮涮鍋"),
+ D("bn","紅燒牛肉麵","noodle",3,"ld","麵",["牛"],"牛肉麵"),
+ D("qn","清燉牛肉麵","noodle",4,"ld","麵",["牛"],"清燉牛肉麵"),
+ D("zj","炸醬麵","noodle",3,"ld","麵",["豬"],"炸醬麵"),
+ D("yc","陽春麵＋燙青菜","noodle",3,"ldn","麵",[],"麵店"),
+ D("dx","刀削麵","noodle",3,"ld","麵",[],"刀削麵"),
+ D("dj","水餃＋酸辣湯","dumpling",3,"ldns","其他",["豬"],"水餃"),
+ D("xl","小籠包","dumpling",3,"lds","其他",["豬"],"小籠包"),
+ D("gt","鍋貼","dumpling",2,"ldns","其他",["豬"],"鍋貼"),
+ D("bz","包子＋豆漿","dumpling",3,"bs","餅",["豬"],"包子"),
+ D("ht","餛飩湯＋燙青菜","dumpling",4,"ldns","湯",["豬"],"餛飩"),
+ D("ml","麻辣燙","sichuan",3,"ldn","湯",["辣"],"麻辣燙"),
+ D("mp","麻婆豆腐飯","sichuan",3,"ld","飯",["辣","豬"],"川菜"),
+ D("sz","水煮魚","sichuan",3,"d","其他",["辣","海鮮"],"水煮魚"),
+ D("kp","宮保雞丁飯","sichuan",3,"ld","飯",["辣"],"川菜"),
+ D("sl","港式燒臘飯","canton",2,"ld","飯",["豬"],"燒臘"),
+ D("dm","港式點心","canton",2,"l","其他",["豬","海鮮"],"港式飲茶"),
+ D("cf","蝦仁炒飯","canton",2,"ld","飯",["海鮮"],"炒飯"),
+ D("bc","煲仔飯","canton",3,"d","飯",["豬"],"煲仔飯"),
+ D("wt","鮮蝦雲吞麵","canton",3,"ldn","麵",["海鮮"],"雲吞麵"),
+ D("rm","豚骨拉麵","jp_noodle",2,"ldn","麵",["豬"],"拉麵"),
+ D("sy","醬油雞白湯拉麵","jp_noodle",3,"ldn","麵",[],"拉麵"),
+ D("tm","沾麵","jp_noodle",2,"ld","麵",["豬"],"沾麵"),
+ D("ud","烏龍麵","jp_noodle",3,"ld","麵",[],"烏龍麵"),
+ D("sob","冷蕎麥麵","jp_noodle",4,"ld","麵",["素"],"蕎麥麵"),
+ D("dn","牛丼","jp_don",3,"ld","飯",["牛"],"丼飯"),
+ D("ts","烤鯖魚定食","jp_don",5,"ld","飯",["海鮮"],"日式定食"),
+ D("cy","日式咖哩飯","jp_don",3,"ld","飯",[],"咖哩飯"),
+ D("kt","豬排丼","jp_don",2,"ld","飯",["豬"],"豬排"),
+ D("oy","親子丼","jp_don",3,"ld","飯",[],"丼飯"),
+ D("od","關東煮","jp_don",4,"ns","湯",["海鮮"],"關東煮"),
+ D("su","握壽司","sushi",4,"ld","飯",["海鮮"],"壽司"),
+ D("kd","海鮮丼","sushi",4,"ld","飯",["海鮮"],"海鮮丼"),
+ D("hs","迴轉壽司","sushi",4,"ld","飯",["海鮮"],"迴轉壽司"),
+ D("bb","韓式石鍋拌飯","kr",4,"ld","飯",["辣"],"韓式拌飯"),
+ D("kc","韓式炸雞","kr",1,"dn","其他",["辣"],"韓式炸雞"),
+ D("bd","部隊鍋","kr",2,"ld","湯",["辣","豬"],"部隊鍋"),
+ D("sj","嫩豆腐鍋","kr",4,"ld","湯",["辣","海鮮"],"豆腐鍋"),
+ D("kb","韓式烤肉","kr",3,"d","其他",["豬"],"韓式烤肉"),
+ D("gm","韓式紫菜飯捲","kr",3,"bls","飯",[],"韓式飯捲"),
+ D("gp","打拋豬飯","thai",3,"ld","飯",["辣","豬"],"泰式料理"),
+ D("gc","綠咖哩雞飯","thai",3,"ld","飯",["辣"],"泰式料理"),
+ D("tg","泰式酸辣海鮮湯","thai",4,"ld","湯",["辣","海鮮"],"泰式料理"),
+ D("pt","泰式炒河粉","thai",2,"ld","麵",["海鮮"],"泰式料理"),
+ D("jm","椒麻雞＋涼拌青木瓜","thai",3,"ld","其他",["辣"],"泰式料理"),
+ D("ph","越南牛肉河粉","viet",4,"ldn","麵",["牛"],"越南河粉"),
+ D("bm","越式法國麵包","viet",3,"bls","餅",["豬"],"越南麵包"),
+ D("gc2","越式生春捲","viet",5,"ls","其他",["海鮮"],"越南料理"),
+ D("bv","越式涼拌米線","viet",4,"ld","麵",["豬"],"越南料理"),
+ D("ic","印度咖哩＋烤餅","indian",3,"ld","餅",[],"印度料理"),
+ D("td","坦都里烤雞","indian",4,"d","其他",[],"印度料理"),
+ D("hn","海南雞飯","indian",3,"ld","飯",[],"海南雞飯"),
+ D("ls","叻沙","indian",2,"ld","麵",["辣","海鮮"],"南洋料理"),
+ D("sd","總匯三明治","brunch",3,"bs","餅",["豬"],"早午餐"),
+ D("eb","班尼迪克蛋","brunch",2,"bl","餅",["豬"],"早午餐"),
+ D("pc","鬆餅＋水果","brunch",2,"bs","餅",["素"],"鬆餅"),
+ D("ob","燕麥優格水果碗","brunch",5,"bs","其他",["素"],"早午餐"),
+ D("at","酪梨蛋吐司","brunch",4,"bs","餅",["素"],"早午餐"),
+ D("ps","番茄海鮮義大利麵","italian",3,"ld","麵",["海鮮"],"義大利麵"),
+ D("cb","奶油培根義大利麵","italian",2,"ld","麵",["豬"],"義大利麵"),
+ D("rs","野菇燉飯","italian",3,"ld","飯",["素"],"燉飯"),
+ D("np","拿坡里窯烤披薩","italian",2,"ld","餅",[],"窯烤披薩"),
+ D("st","牛排","american",3,"d","其他",["牛"],"牛排"),
+ D("hb2","手作漢堡","american",2,"ld","餅",["牛"],"美式漢堡"),
+ D("rc","美式烤雞餐","american",3,"d","其他",[],"烤雞"),
+ D("cs","凱薩沙拉＋濃湯","american",3,"l","其他",["豬"],"美式餐廳"),
+ D("tc","墨西哥塔可","mexican",3,"ld","餅",["牛"],"墨西哥料理"),
+ D("br","墨西哥捲餅","mexican",3,"ld","餅",["牛"],"墨西哥捲餅"),
+ D("mw","墨西哥沙拉碗","mexican",4,"ld","飯",[],"墨西哥料理"),
+ D("md","地中海烤雞沙拉","med",5,"ld","其他",[],"地中海料理"),
+ D("sw2","沙威瑪","med",3,"ldn","餅",[],"沙威瑪"),
+ D("hm","鷹嘴豆泥＋烤蔬菜","med",5,"ld","其他",["素"],"中東料理"),
+ D("hb","健康餐盒","healthy",5,"ld","飯",[],"健康餐盒"),
+ D("pk","鮭魚波奇碗","healthy",5,"ld","飯",["海鮮"],"poke 波奇碗"),
+ D("sv","舒肥雞胸沙拉","healthy",5,"ld","其他",[],"沙拉"),
+ D("zg","雜糧飯便當","healthy",5,"ld","飯",[],"健康便當"),
+ D("vg","蔬食便當","veg",4,"ld","飯",["素"],"素食"),
+ D("vh","素食火鍋","veg",4,"d","湯",["素"],"素食火鍋"),
+ D("vb","蔬食漢堡","veg",3,"ld","餅",["素"],"蔬食漢堡"),
+ D("vm","素食乾麵＋青菜","veg",3,"ldn","麵",["素"],"素食麵"),
+ D("mb","速食店早餐套餐","fast",1,"b","餅",["豬"],"麥當勞"),
+ D("bg","速食漢堡薯條","fast",1,"ldn","餅",["牛"],"速食"),
+ D("fc","炸雞桶","fast",1,"ldn","其他",[],"炸雞"),
+ D("pz","外送披薩","fast",1,"dn","餅",["豬"],"披薩"),
+ D("yj","鹽酥雞","fried",1,"n","其他",[],"鹽酥雞"),
+ D("jp","炸雞排","fried",1,"dns","其他",[],"雞排"),
+ D("cd","炸臭豆腐","fried",2,"dns","其他",["素"],"臭豆腐"),
+ D("kk","串燒居酒屋","bbq",2,"dn","其他",[],"居酒屋"),
+ D("yk","日式燒肉","bbq",2,"d","其他",["牛"],"燒肉"),
+ D("kf","烤魚","bbq",3,"dn","其他",["海鮮","辣"],"烤魚"),
+ D("dh","豆花＋燒仙草","sweet",3,"ns","其他",["素"],"豆花"),
+ D("bs","芒果剉冰","sweet",2,"lns","其他",["素"],"冰店"),
+ D("ty","紅豆湯圓","sweet",3,"ns","湯",["素"],"湯圓"),
+ D("cl","雞蛋糕／車輪餅","sweet",2,"sn","其他",["素"],"車輪餅"),
+ D("dq","地瓜球","fried",1,"sn","其他",["素"],"地瓜球"),
+ D("fr","水果切盤","healthy",5,"sn","其他",["素"],"水果攤"),
+ D("yg","無糖優格＋堅果","healthy",5,"bs","其他",["素"],"超商"),
+ D("kg","烤地瓜","healthy",5,"bsn","其他",["素"],"烤地瓜"),
+ D("sk2","手搖飲（微糖少冰）","sweet",2,"s","其他",["素"],"手搖飲"),
+ D("sj2","水煎包","dumpling",2,"bs","餅",["豬"],"水煎包"),
+ D("cy3","蔥抓餅加蛋","tw_snack",2,"bsn","餅",[],"蔥抓餅"),
+ D("db","大腸包小腸","tw_snack",1,"sn","其他",["豬"],"大腸包小腸"),
+ D("tk2","章魚燒","jp_don",2,"sn","其他",["海鮮"],"章魚燒"),
+ D("mf","麻糬／草仔粿","sweet",3,"s","其他",["素"],"麻糬"),
+ D("ct","港式蛋塔","canton",2,"s","其他",[],"蛋塔"),
+ D("fd","法式甜點下午茶","sweet",1,"s","其他",["素"],"甜點店"),
+ D("wf","鬆餅冰淇淋","sweet",1,"s","餅",["素"],"鬆餅"),
+];
+const R=(id,n,c,h,m,f,t,min,kcal,ing,st)=>({id,n,c,h,m,f,t,min,kcal,ing,st});
+const RECIPES=[
+ R("r1","番茄炒蛋＋白飯","tw_rice",4,"ld","飯",["素"],15,480,["番茄 2 顆","雞蛋 3 顆","蔥 1 根","鹽、糖少許","白飯 1 碗"],["番茄切塊，蛋打散加一點鹽。","熱油炒蛋到七分熟先盛起。","番茄下鍋炒出汁，加少許糖和鹽。","倒回蛋拌勻，撒蔥花起鍋。"]),
+ R("r2","香煎雞胸佐青花菜","healthy",5,"ld","其他",[],20,420,["雞胸肉 1 片","青花菜 半顆","蒜 2 瓣","橄欖油、鹽、黑胡椒"],["雞胸橫剖成兩片，抹鹽和黑胡椒放 10 分鐘。","青花菜切小朵，滾水燙 1 分鐘。","中火每面煎 4 分鐘，蓋鍋燜 2 分鐘。","同鍋炒香蒜片，拌入青花菜。"]),
+ R("r3","鮭魚味噌湯定食","jp_don",5,"ld","飯",["海鮮"],25,560,["鮭魚 1 片","味噌 1 大匙","豆腐 半盒","海帶芽少許","白飯 1 碗"],["鮭魚兩面撒鹽，用氣炸鍋或平底鍋煎熟。","水滾後放豆腐、海帶芽煮 2 分鐘。","關火後拌入味噌，不要再滾。","配白飯一起吃。"]),
+ R("r4","親子丼","jp_don",4,"ld","飯",[],20,620,["雞腿肉 1 片","洋蔥 半顆","雞蛋 2 顆","醬油 2 大匙、味醂 1 大匙","白飯 1 碗"],["雞腿切塊、洋蔥切絲。","醬油、味醂加 80ml 水煮滾，放洋蔥和雞肉煮 6 分鐘。","淋入打散的蛋，蓋鍋 1 分鐘至半熟。","整鍋滑到白飯上。"]),
+ R("r5","泡菜豆腐湯","kr",4,"ld","湯",["辣","豬"],20,400,["韓式泡菜 1 碗","嫩豆腐 1 盒","豬肉片 100g","洋蔥 半顆","韓式辣醬 1 小匙"],["鍋中炒豬肉片和泡菜 2 分鐘。","加洋蔥、辣醬和 400ml 水煮滾。","放入豆腐，用湯匙挖成大塊，煮 5 分鐘。","可加一顆蛋再關火。"]),
+ R("r6","打拋豬飯","thai",3,"ld","飯",["辣","豬"],15,650,["豬絞肉 200g","九層塔 一把","蒜、辣椒","魚露、醬油、糖各 1 小匙","白飯 1 碗"],["爆香蒜和辣椒。","下絞肉炒到變色。","加魚露、醬油、糖炒勻。","關火拌入九層塔，配飯和荷包蛋。"]),
+ R("r7","番茄牛肉湯麵","noodle",4,"ld","麵",["牛"],30,580,["牛肉片 150g","番茄 2 顆","洋蔥 半顆","麵條 1 份","青菜 一把"],["炒香洋蔥和番茄塊。","加 600ml 水煮 15 分鐘，鹽調味。","另煮麵條和青菜。","湯滾後放牛肉片燙熟，倒在麵上。"]),
+ R("r8","蔥油拌麵","noodle",2,"ldn","麵",["素"],15,550,["細麵 1 份","青蔥 4 根","醬油 2 大匙","糖 1 小匙","油 3 大匙"],["蔥切段，小火炸到焦黃。","加醬油和糖煮 30 秒成蔥油醬。","麵煮熟瀝乾。","淋上蔥油拌勻。"]),
+ R("r9","隔夜燕麥","brunch",5,"bs","其他",["素"],5,350,["燕麥片 40g","牛奶或豆漿 150ml","優格 2 大匙","香蕉或莓果","奇亞籽少許"],["燕麥、牛奶、優格、奇亞籽放進罐子拌勻。","蓋好冷藏一晚。","早上鋪上水果就能吃。"]),
+ R("r10","酪梨蛋吐司","brunch",4,"bs","餅",["素"],10,420,["全麥吐司 2 片","酪梨 半顆","雞蛋 1 顆","鹽、黑胡椒、檸檬汁"],["吐司烤脆。","酪梨壓泥，加鹽和檸檬汁。","煎一顆半熟荷包蛋。","酪梨抹吐司，放蛋，撒黑胡椒。"]),
+ R("r11","清蒸魚＋燙青菜","canton",5,"d","其他",["海鮮"],25,430,["鱸魚或鯛魚片 1 片","薑絲、蔥絲","醬油 1 大匙","地瓜葉 一把","白飯 半碗"],["魚片鋪薑絲，水滾後蒸 8–10 分鐘。","倒掉蒸出的水，放蔥絲淋熱油和醬油。","地瓜葉燙 1 分鐘，拌少許醬油。"]),
+ R("r12","涼拌雞絲","tw_snack",5,"ldns","其他",[],20,330,["雞胸肉 1 片","小黃瓜 1 條","紅蘿蔔 少許","蒜泥、醬油、烏醋、香油"],["雞胸冷水下鍋，水滾後關火燜 12 分鐘。","放涼撕成絲。","小黃瓜、紅蘿蔔切絲。","全部拌上醬汁。"]),
+ R("r13","麻婆豆腐","sichuan",3,"ld","飯",["辣","豬"],20,520,["板豆腐 1 盒","豬絞肉 100g","豆瓣醬 1 大匙","花椒粉少許","太白粉水"],["豆腐切丁，鹽水燙一下。","炒絞肉、豆瓣醬至出紅油。","加水和豆腐煮 3 分鐘。","勾芡，撒花椒粉和蔥花。"]),
+ R("r14","蔬菜咖哩","veg",4,"ld","飯",["素"],35,560,["咖哩塊 2 塊","馬鈴薯 1 顆","紅蘿蔔 1 條","洋蔥 1 顆","南瓜 一塊"],["蔬菜切塊，洋蔥先炒軟。","加其他蔬菜和 500ml 水煮 15 分鐘。","關火放咖哩塊攪到融化。","再小火煮 5 分鐘到濃稠。"]),
+ R("r15","香菇雞湯","congee",5,"d","湯",[],45,380,["雞腿 2 支","乾香菇 6 朵","薑片 3 片","米酒 1 大匙","鹽"],["香菇泡軟，雞腿汆燙去血水。","全部放入鍋，加水蓋過食材。","小火燉 35 分鐘。","加鹽和米酒調味。"]),
+ R("r16","雞肉番茄義大利麵","italian",4,"ld","麵",[],25,600,["義大利麵 100g","雞胸肉 半片","番茄罐頭 半罐","洋蔥、蒜","起司粉"],["麵依包裝時間煮熟。","炒香洋蔥、蒜，下雞丁炒熟。","加番茄罐頭煮 5 分鐘。","拌入麵條，撒起司粉。"]),
+ R("r17","地瓜飯＋滷蛋＋燙青菜","tw_rice",5,"ld","飯",["素"],40,500,["白米 1 杯","地瓜 1 條","雞蛋 2 顆","醬油、冰糖","青菜 一把"],["地瓜切丁和米一起煮。","蛋煮 8 分鐘剝殼，用醬油和冰糖小火滷 15 分鐘。","青菜燙熟淋點醬油。"]),
+ R("r18","泡麵加蛋加菜","fast",2,"n","麵",[],8,520,["泡麵 1 包","雞蛋 1 顆","青菜 一把"],["水滾下麵，調味包只放一半。","打入蛋、放青菜煮 1 分鐘。","湯少喝一點。"]),
+ R("r19","韓式拌飯","kr",4,"ld","飯",["辣"],25,580,["白飯 1 碗","菠菜、豆芽、紅蘿蔔","牛或豬絞肉 80g","雞蛋 1 顆","韓式辣醬、香油"],["蔬菜分別燙熟，拌少許鹽和香油。","絞肉加醬油炒香。","煎一顆荷包蛋。","全部鋪在飯上，加辣醬拌勻。"]),
+ R("r20","越式鮮蝦生春捲","viet",5,"l","其他",["海鮮"],20,320,["越南米紙 6 張","蝦子 6 尾","米線 一小把","生菜、小黃瓜、薄荷","魚露、檸檬、糖"],["蝦燙熟對切，米線煮熟。","米紙泡溫水 5 秒變軟。","鋪生菜、米線、小黃瓜、蝦，捲緊。","魚露、檸檬汁、糖、水調成沾醬。"]),
+ R("r21","電鍋海南雞飯","indian",3,"ld","飯",[],40,620,["雞腿 1 支","白米 1 杯","薑、蒜","雞粉少許","小黃瓜"],["米洗好，加薑蒜末和少許雞粉。","雞腿抹鹽放在米上，電鍋外鍋 1.5 杯水。","跳起燜 10 分鐘，雞腿切片。","配小黃瓜和薑蓉醬。"]),
+ R("r22","雞肉蔬菜捲餅","mexican",4,"ld","餅",[],20,480,["墨西哥餅皮 2 張","雞胸肉 半片","彩椒、洋蔥","生菜、番茄","優格或莎莎醬"],["雞胸切條，加鹽和紅椒粉炒熟。","彩椒、洋蔥炒軟。","餅皮乾鍋稍微烤熱。","包入雞肉、蔬菜和醬，捲起對切。"]),
+ R("r23","鷹嘴豆藜麥沙拉","med",5,"ld","其他",["素"],15,420,["鷹嘴豆罐頭 半罐","藜麥 50g","小番茄、小黃瓜","紫洋蔥少許","橄欖油、檸檬汁、鹽"],["藜麥煮 12 分鐘瀝乾放涼。","蔬菜切丁，鷹嘴豆瀝乾。","全部拌在一起。","淋橄欖油、檸檬汁和鹽。"]),
+ R("r24","滑蛋蝦仁粥","congee",4,"bdn","飯",["海鮮"],20,380,["白飯 1 碗","蝦仁 8 尾","雞蛋 1 顆","薑絲、蔥花","鹽、白胡椒"],["白飯加 3 倍水煮成粥。","放薑絲和蝦仁煮 2 分鐘。","淋蛋液輕輕攪成蛋花。","鹽、白胡椒調味，撒蔥花。"]),
+ R("r25","三杯雞","tw_snack",3,"ld","其他",[],30,560,["雞腿 2 支","九層塔 一把","薑片 8 片、蒜 6 瓣","麻油、醬油、米酒各 2 大匙","冰糖 1 小匙"],["雞腿切塊。","麻油小火煸香薑片和蒜。","下雞肉煎到表面金黃。","加醬油、米酒、冰糖，蓋鍋燜 10 分鐘收汁。","起鍋前拌入九層塔。"]),
+ R("r26","蒜炒高麗菜＋荷包蛋","tw_rice",5,"ld","其他",["素"],10,260,["高麗菜 半顆","蒜 3 瓣","雞蛋 2 顆","鹽少許"],["高麗菜用手撕成片。","熱油爆香蒜片，下高麗菜大火快炒。","加一點水和鹽，炒軟起鍋。","另煎兩顆荷包蛋配飯。"]),
+ R("r27","蔥爆牛肉","tw_rice",3,"ld","其他",["牛"],15,520,["牛肉片 200g","青蔥 4 根","醬油 1 大匙、蠔油 1 小匙","太白粉 1 小匙"],["牛肉片用醬油和太白粉抓醃 10 分鐘。","大火炒牛肉到七分熟先盛起。","同鍋炒蔥段出香氣。","倒回牛肉、加蠔油快炒均勻。"]),
+ R("r28","鹽麴烤鯖魚","jp_don",5,"ld","其他",["海鮮"],20,420,["鯖魚 1 片","鹽麴 1 大匙","檸檬 1 角","白飯 1 碗"],["鯖魚抹鹽麴放 15 分鐘。","擦掉多餘鹽麴。","烤箱或氣炸鍋 200 度烤 10–12 分鐘。","擠點檸檬汁配飯。"]),
+ R("r29","味噌豬肉蔬菜湯","jp_don",4,"ld","湯",["豬"],25,380,["豬五花或梅花肉片 100g","白蘿蔔、紅蘿蔔 各一段","洋蔥 半顆","味噌 2 大匙"],["根莖類切薄片。","先炒肉片到變色。","加蔬菜和水煮 12 分鐘。","關火拌入味噌。"]),
+ R("r30","日式炒烏龍麵","jp_noodle",3,"ldn","麵",["豬"],15,560,["烏龍麵 1 包","豬肉片 80g","高麗菜、洋蔥、紅蘿蔔","醬油、味醂各 1 大匙","柴魚片少許"],["蔬菜切絲。","炒肉片和蔬菜。","放烏龍麵和少許水炒散。","加醬油、味醂拌勻，撒柴魚片。"]),
+ R("r31","鮭魚炊飯","jp_don",5,"ld","飯",["海鮮"],45,540,["白米 1 杯","鮭魚 1 片","鴻喜菇 半包","醬油、味醂各 1 大匙","蔥花"],["米洗好，加醬油、味醂和正常水量。","鋪上菇和抹鹽的鮭魚。","電鍋外鍋 1 杯水蒸熟。","鮭魚去刺拌開，撒蔥花。"]),
+ R("r32","韓式辣炒豬肉","kr",3,"ld","其他",["辣","豬"],20,600,["豬梅花肉片 200g","洋蔥 半顆","韓式辣醬 1 大匙","醬油、糖各 1 小匙","蒜泥"],["肉片用辣醬、醬油、糖、蒜泥醃 10 分鐘。","洋蔥切絲先炒軟。","下肉片大火炒到收汁。","可用生菜包著吃。"]),
+ R("r33","韓式雜菜冬粉","kr",4,"ld","麵",["素"],25,420,["冬粉 2 把","菠菜、紅蘿蔔、香菇、洋蔥","醬油 2 大匙、糖 1 小匙","香油、白芝麻"],["冬粉煮 5 分鐘撈起。","各種蔬菜切絲分別炒軟。","全部和冬粉拌在一起。","加醬油、糖、香油調味，撒芝麻。"]),
+ R("r34","泰式涼拌雞絲","thai",5,"ld","其他",["辣"],20,340,["雞胸 1 片","小黃瓜、紫洋蔥、番茄","香菜、辣椒","魚露、檸檬汁各 1 大匙、糖少許"],["雞胸燙熟撕絲。","蔬菜切絲或切片。","魚露、檸檬汁、糖、辣椒調醬。","全部拌勻，放香菜。"]),
+ R("r35","泰式檸檬蒸魚","thai",5,"d","其他",["辣","海鮮"],20,360,["鱸魚或鯛魚 1 片","檸檬 1 顆","蒜、辣椒、香菜","魚露 1 大匙、糖 1 小匙"],["魚片蒸 8–10 分鐘。","蒜、辣椒、香菜切碎。","加檸檬汁、魚露、糖拌成醬。","淋在蒸好的魚上。"]),
+ R("r36","越式牛肉河粉（簡易版）","viet",4,"ldn","麵",["牛"],25,480,["河粉 1 份","火鍋牛肉片 100g","洋蔥 半顆、薑片","牛高湯或水＋魚露","豆芽、九層塔、檸檬"],["洋蔥和薑乾鍋烤香，加高湯煮 10 分鐘。","魚露調味。","河粉燙熟放碗裡，鋪生牛肉片。","淋上滾燙高湯，加豆芽和九層塔。"]),
+ R("r37","印度鷹嘴豆咖哩","indian",4,"ld","飯",["素"],30,520,["鷹嘴豆罐頭 1 罐","番茄 2 顆","洋蔥 1 顆","咖哩粉 1 大匙","優格少許"],["洋蔥炒到焦糖色。","加咖哩粉炒香，再放番茄炒成醬。","放鷹嘴豆和半碗水煮 10 分鐘。","起鍋前拌一點優格，配飯或烤餅。"]),
+ R("r38","南洋咖哩雞","indian",3,"ld","飯",["辣"],35,620,["雞腿 2 支","馬鈴薯 1 顆","洋蔥 1 顆","咖哩粉 2 大匙","椰奶 200ml"],["雞腿切塊煎上色。","加洋蔥、咖哩粉炒香。","放馬鈴薯和水煮 15 分鐘。","倒椰奶再煮 5 分鐘。"]),
+ R("r39","蒜香奶油蝦義大利麵","italian",2,"ld","麵",["海鮮"],20,680,["義大利麵 100g","蝦子 8 尾","蒜 4 瓣","奶油 15g","巴西里或蔥"],["麵煮到比包裝少 1 分鐘。","奶油小火炒香蒜片。","下蝦子煎熟。","放麵和一點煮麵水拌勻。"]),
+ R("r40","番茄蔬菜燉飯","italian",4,"ld","飯",["素"],30,480,["白米 半杯","番茄罐頭 半罐","洋蔥、櫛瓜、菇類","蔬菜高湯 400ml","起司粉"],["洋蔥炒軟，下生米炒到半透明。","加番茄和一半高湯，小火攪拌。","陸續加高湯和蔬菜煮 18 分鐘。","撒起司粉。"]),
+ R("r41","香煎豬排佐蘋果","american",3,"d","其他",["豬"],25,560,["豬里肌排 2 片","蘋果 1 顆","洋蔥 半顆","鹽、黑胡椒"],["豬排斷筋、抹鹽胡椒。","每面煎 3–4 分鐘，盛起靜置。","同鍋炒洋蔥和蘋果片到軟。","鋪在豬排上。"]),
+ R("r42","烤雞腿佐烤時蔬","american",4,"d","其他",[],40,580,["雞腿 2 支","馬鈴薯、紅蘿蔔、櫛瓜","橄欖油、鹽","迷迭香或義式香料"],["蔬菜切塊，拌油、鹽和香料。","雞腿抹鹽，皮朝上放在蔬菜上。","烤箱 200 度烤 30–35 分鐘。","中途翻一下蔬菜。"]),
+ R("r43","墨西哥牛肉塔可","mexican",3,"ld","餅",["牛"],20,560,["牛絞肉 200g","墨西哥餅皮 4 張","番茄、洋蔥、生菜","紅椒粉、孜然粉","莎莎醬"],["絞肉加紅椒粉、孜然炒熟。","番茄、洋蔥切丁，生菜切絲。","餅皮乾鍋烤軟。","包入肉和蔬菜，淋莎莎醬。"]),
+ R("r44","希臘優格雞肉沙拉","med",5,"ld","其他",[],20,380,["雞胸 1 片","小黃瓜、番茄、紫洋蔥","希臘優格 3 大匙","檸檬汁、橄欖油、鹽"],["雞胸煎或燙熟切塊。","蔬菜切丁。","優格、檸檬汁、橄欖油、鹽拌成醬。","全部拌勻。"]),
+ R("r45","豆腐蔬菜炒蛋","healthy",5,"ld","其他",["素"],15,320,["板豆腐 半盒","雞蛋 2 顆","青花菜或青江菜","醬油少許"],["豆腐壓碎先炒乾。","放切好的蔬菜炒軟。","淋蛋液拌炒成塊。","醬油調味。"]),
+ R("r46","雞胸蔬菜糙米飯碗","healthy",5,"ld","飯",[],30,520,["糙米飯 1 碗","雞胸 半片","水煮蛋 1 顆","花椰菜、玉米、紅蘿蔔","和風醬"],["雞胸煎熟切片。","蔬菜燙熟。","全部鋪在糙米飯上。","淋和風醬。"]),
+ R("r47","蔬菜豆腐味噌鍋","veg",5,"d","湯",["素"],25,360,["板豆腐 1 盒","白菜、菇類、玉米","昆布一小片","味噌 2 大匙"],["昆布泡水煮成湯底。","放白菜、玉米煮 8 分鐘。","加豆腐和菇再煮 5 分鐘。","關火拌入味噌。"]),
+ R("r48","麻油杏鮑菇","veg",3,"ld","其他",["素"],15,280,["杏鮑菇 3 根","老薑 6 片","麻油 1 大匙","醬油、米酒少許"],["杏鮑菇切片。","麻油小火煸薑片。","下杏鮑菇煎到微焦。","嗆米酒、加醬油拌勻。"]),
+ R("r49","香菇素炒米粉","veg",3,"ld","麵",["素"],25,480,["米粉 1 包","乾香菇 5 朵","高麗菜、紅蘿蔔絲","醬油 2 大匙","芹菜"],["米粉泡軟，香菇泡發切絲。","炒香香菇和蔬菜。","加醬油和半碗水。","放米粉拌炒到吸乾湯汁。"]),
+ R("r50","蛤蜊絲瓜湯麵","noodle",4,"ldn","麵",["海鮮"],20,420,["絲瓜 1 條","蛤蜊 半斤","薑絲","麵條 1 份"],["絲瓜切塊，蛤蜊吐沙。","薑絲炒香，加絲瓜和水煮軟。","放蛤蜊煮到開口。","倒在煮好的麵上。"]),
+ R("r51","麻醬涼麵","noodle",3,"ld","麵",["素"],15,520,["涼麵或細麵 1 份","芝麻醬 2 大匙","醬油、烏醋各 1 大匙","小黃瓜絲、紅蘿蔔絲","蒜泥"],["麵煮熟沖冷水瀝乾。","芝麻醬加醬油、烏醋、蒜泥和溫水調開。","鋪上小黃瓜和紅蘿蔔絲。","淋醬拌勻。"]),
+ R("r52","韭菜豬肉水餃（自包）","dumpling",3,"ldn","其他",["豬"],60,520,["水餃皮 30 張","豬絞肉 300g","韭菜 1 把","醬油、香油、鹽、白胡椒"],["韭菜切碎。","絞肉加調味料攪到有黏性，拌入韭菜。","包成水餃。","水滾下鍋，點兩次冷水煮到浮起。"]),
+ R("r53","宮保雞丁","sichuan",3,"ld","其他",["辣"],20,560,["雞腿肉 1 片","乾辣椒、花椒","蒜、蔥段","花生 一把","醬油、醋、糖各 1 大匙"],["雞肉切丁用醬油醃。","小火炒香乾辣椒和花椒。","下雞丁炒熟。","加醬汁和蔥段，起鍋前拌花生。"]),
+ R("r54","魚香茄子","sichuan",3,"ld","其他",["辣","豬"],20,450,["茄子 2 條","豬絞肉 80g","豆瓣醬 1 大匙","蒜、薑、蔥","醋、糖各 1 小匙"],["茄子切條，少油煎軟。","炒絞肉和蒜薑、豆瓣醬。","放茄子、醋、糖和少許水燜 3 分鐘。","撒蔥花。"]),
+ R("r55","蠔油芥蘭牛肉","canton",3,"ld","其他",["牛"],15,450,["芥蘭菜 一把","牛肉片 150g","蠔油 1 大匙","薑絲、太白粉"],["牛肉用太白粉抓醃。","芥蘭菜燙熟擺盤。","炒香薑絲，下牛肉快炒。","加蠔油拌勻鋪在菜上。"]),
+ R("r56","番茄蛋花湯","congee",4,"ldn","湯",["素"],15,180,["番茄 2 顆","雞蛋 1 顆","蔥花","鹽、香油"],["番茄切塊炒出汁。","加水煮 8 分鐘。","淋蛋液成蛋花。","鹽和香油調味，撒蔥花。"]),
+ R("r57","雞肉蔬菜粥","congee",5,"bdn","飯",[],25,360,["白飯 1 碗","雞胸 半片","紅蘿蔔、青菜","薑絲","鹽"],["白飯加 3 倍水煮滾。","雞胸切小丁和紅蘿蔔一起放。","煮 10 分鐘後加青菜。","鹽調味，撒薑絲。"]),
+ R("r58","火腿起司蛋餅","tw_bfast",3,"b","餅",["豬"],10,380,["蛋餅皮 1 張","雞蛋 1 顆","火腿 1 片","起司 1 片"],["蛋打散倒進鍋。","趁蛋還沒熟鋪上餅皮。","翻面放火腿和起司。","捲起切段。"]),
+ R("r59","香蕉燕麥鬆餅","brunch",4,"bs","餅",["素"],15,380,["香蕉 1 根","雞蛋 1 顆","燕麥片 40g","優格、水果"],["香蕉壓泥，加蛋和燕麥拌勻。","小火每片煎 2 分鐘翻面。","疊起來。","配優格和水果。"]),
+ R("r60","優格水果杯","healthy",5,"bs","其他",["素"],5,220,["無糖優格 1 杯","當季水果","燕麥脆片或堅果 一小把","蜂蜜少許"],["水果切小塊。","杯子裡一層優格一層水果。","最上面撒燕麥脆片或堅果。","想甜一點就淋點蜂蜜。"]),
+ R("r61","電鍋烤地瓜","healthy",5,"bsn","其他",["素"],50,200,["地瓜 2 條","鋁箔紙"],["地瓜洗淨不用削皮。","包鋁箔紙放進電鍋。","外鍋 2 杯水，跳起再燜 10 分鐘。","想要更香可以再用烤箱烤 10 分鐘。"]),
+ R("r62","綠豆薏仁湯","sweet",4,"sn","湯",["素"],60,220,["綠豆 半杯","薏仁 1/4 杯","冰糖 適量"],["綠豆、薏仁泡水 2 小時。","加 5 倍水，電鍋外鍋 2 杯水蒸。","跳起後燜 20 分鐘。","加冰糖拌到融化，冰的熱的都好喝。"]),
+ R("r63","蔥油餅加蛋","tw_snack",2,"bsn","餅",[],15,450,["冷凍蔥油餅 1 片","雞蛋 1 顆","醬油膏少許"],["蔥油餅不用退冰直接下鍋。","煎到兩面金黃後推到一邊。","打一顆蛋，把餅蓋上去。","翻面煎熟，淋醬油膏。"]),
+ R("r64","鹽水毛豆","healthy",5,"sn","其他",["素"],10,180,["毛豆莢 300g","鹽 1 大匙","八角 1 顆（可省）","黑胡椒"],["毛豆搓鹽洗掉細毛。","水滾放鹽和八角，下毛豆煮 5 分鐘。","撈起放涼。","撒點黑胡椒。"]),
+];
+
+const searchLinks=n=>[["愛料理","https://icook.tw/search/"+encodeURIComponent(n)+"/"],["Cookpad","https://cookpad.com/tw/%E6%90%9C%E5%B0%8B/"+encodeURIComponent(n)]];
+
+/* ---------- state ---------- */
+const KEY="whatToEat.v1";
+const blank=()=>({v:2,onboarded:false,likes:[],dislikes:[],spicy:"ok",avoid:[],goal:"balance",area:"",cw:{},dw:{},tw:{},fw:{},pw:{},radius:1000,history:[],updatedAt:0});
+/* v1 used 8 broad categories; spread each old key onto its finer ones */
+const OLD={tw:["tw_snack","tw_rice","tw_bfast"],cn:["noodle","dumpling","canton"],jp:["jp_noodle","jp_don","sushi"],kr:["kr"],th:["thai","viet"],we:["italian","american","brunch"],fast:["fast","fried"],veg:["healthy","veg"]};
+function migrate(s){
+  s=Object.assign(blank(),s);
+  const mapList=a=>[...new Set(a.flatMap(k=>CUISINES[k]?[k]:(OLD[k]||[])))];
+  s.likes=mapList(s.likes);s.dislikes=mapList(s.dislikes);
+  const cw={};for(const[k,v]of Object.entries(s.cw||{})){if(CUISINES[k])cw[k]=v;else(OLD[k]||[]).forEach(n=>cw[n]=v)}s.cw=cw;
+  s.v=2;return s}
+let S=load();
+function load(){try{const r=localStorage.getItem(KEY);if(r)return migrate(JSON.parse(r))}catch(e){}return blank()}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function commit(){S.updatedAt=Date.now();saveLocal();queueRemote()}
+
+/* remote sync: private per-viewer doc, so preferences follow the person across devices */
+let dbRef=null,writing=false,dirty=false,syncTimer=null;
+function queueRemote(){if(!dbRef)return;clearTimeout(syncTimer);syncTimer=setTimeout(flush,1200)}
+async function flush(){if(!dbRef)return;if(writing){dirty=true;return}writing=true;dirty=false;
+  try{await dbRef.set(JSON.parse(JSON.stringify(S)))}catch(e){}
+  writing=false;if(dirty)flush()}
+(async()=>{try{
+  const [db,user]=await Promise.all([claude.use("db"),claude.use("user")]);
+  if(!db||!user)return;const id=await user.id();if(!id)return;
+  dbRef=db.doc("data/users/"+id+"/state");
+  mineCol=dbRef.collection("recipes");subscribeMine();
+  const snap=await dbRef.get();
+  if(snap.exists){const r=snap.data();if((r.updatedAt||0)>(S.updatedAt||0)){S=migrate(JSON.parse(JSON.stringify(r)));saveLocal();picks=[];render()}else if(S.updatedAt>(r.updatedAt||0))queueRemote()}
+  else if(S.onboarded)queueRemote();
+}catch(e){dbRef=null}})();
+
+let sampleFn=null;
+(async()=>{try{sampleFn=await claude.use("sample");if(sampleFn&&view==="pick"&&mode==="cook")render()}catch(e){}})();
+
+/* ---------- recommendation engine ---------- */
+function mealNow(){const h=new Date().getHours()+new Date().getMinutes()/60;return h<10.5?"b":h<14.5?"l":h<17?"s":h<21?"d":"n"}
+let view="pick",mode="out",meal=mealNow(),kind="all",picks=[],aiRecipe=null;
+const healthClass=h=>h>=4?"g":h===3?"m":"j";
+const healthLabel=h=>h>=4?"清爽":h===3?"普通":"重口味";
+function recent(n){return S.history.slice(-n)}
+function junkGuard(){const r=recent(6);const last=r[r.length-1];const junk=r.filter(x=>x.h<=2).length;
+  return {on:!!(last&&last.h<=2)||junk>=2,count:junk}}
+function daysSince(id){for(let i=S.history.length-1;i>=0;i--){if(S.history[i].id===id)return (Date.now()-S.history[i].t)/864e5}return 99}
+function catDays(c){for(let i=S.history.length-1;i>=0;i--){if(S.history[i].c===c)return (Date.now()-S.history[i].t)/864e5}return 99}
+function score(d){
+  let s=1;
+  if(S.likes.includes(d.c))s*=1.8; if(S.dislikes.includes(d.c))s*=0.12;
+  s*=S.cw[d.c]||1; s*=S.dw[d.id]||1; s*=S.fw[d.f]||1;
+  for(const t of d.t)s*=S.tw[t]||1;
+  if(d.mine)s*=1.6; // the person's own recipes come up more often
+  if(d.t.includes("辣")){if(S.spicy==="no")s*=0.05;else if(S.spicy==="love")s*=1.4}
+  const hf=S.goal==="lean"?0.15+d.h*0.4:S.goal==="muscle"?0.4+d.h*0.3:0.5+d.h*0.25; s*=hf;
+  const ds=daysSince(d.id); if(ds<2)s*=0.15;else if(ds<5)s*=0.55;
+  if(catDays(d.c)<1)s*=0.6; // same category yesterday/today → nudge variety
+  return s}
+function kindOk(d){if(kind==="all")return true;if(kind==="light")return d.h>=4;if(kind==="foreign")return FOREIGN.includes(d.c);return d.f===kind}
+function pool(){
+  const list=mode==="out"?DISHES:RECIPES.concat(MINE);
+  const veg=S.avoid.includes("葷");
+  let p=list.filter(d=>d.m.includes(meal)&&kindOk(d)&&!d.t.some(t=>S.avoid.includes(t))&&(!veg||d.t.includes("素")));
+  if(junkGuard().on){const clean=p.filter(d=>d.h>=3);if(clean.length>=3)p=clean}
+  return p}
+function draw(){
+  const p=pool().map(d=>({d,w:score(d)}));const out=[];
+  while(out.length<3&&p.length){const tot=p.reduce((a,b)=>a+b.w,0);let r=Math.random()*tot,i=0;
+    for(;i<p.length-1;i++){r-=p[i].w;if(r<=0)break}out.push(p[i].d);p.splice(i,1)}
+  picks=out;aiRecipe=null}
+function reason(d){
+  const g=junkGuard();
+  if(g.on&&d.h>=4)return "最近吃得比較重口味，這餐幫你換清爽一點。";
+  if(d.mine)return "這是你自己加的食譜，照你的口味來。";
+  if((S.dw[d.id]||1)>1.3)return "你之前選過好幾次，應該不會踩雷。";
+  if(S.likes.includes(d.c)||(S.cw[d.c]||1)>1.2)return "你常選"+CUISINES[d.c]+"，這道剛好符合。";
+  if(d.h>=5)return "高蛋白、多蔬菜，吃完不會太撐。";
+  if(d.h<=2)return "偶爾吃一次沒關係，下一餐會幫你平衡回來。";
+  return "換換口味，試試看"+CUISINES[d.c]+"。"}
+function learn(d,k){
+  const cw=S.cw[d.c]||1,dw=S.dw[d.id]||1,clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  const nudge=f=>{S.fw[d.f]=clamp((S.fw[d.f]||1)*f,.5,2);for(const t of d.t)S.tw[t]=clamp((S.tw[t]||1)*f,.5,2)};
+  if(k==="yes")nudge(1.05);else if(k==="no")nudge(0.98);
+  if(k==="yes"){S.cw[d.c]=clamp(cw*1.12,.3,3);S.dw[d.id]=clamp(dw*1.25,.1,3);
+    S.history.push({id:d.id,n:d.n,c:d.c,h:d.h,mode,meal,t:Date.now()});if(S.history.length>300)S.history=S.history.slice(-300)}
+  else if(k==="no"){S.dw[d.id]=clamp(dw*0.55,.1,3);S.cw[d.c]=clamp(cw*0.96,.3,3)}
+  commit()}
+
+/* ---------- ui helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function meter(h){const c=healthClass(h);return `<span class="meter ${c}" aria-label="健康度 ${h}/5">${[1,2,3,4,5].map(i=>`<i class="${i<=h?"on":""}"></i>`).join("")}</span><span class="hl ${c}">${healthLabel(h)}</span>`}
+function mapUrl(d){const q=(d.q||d.n)+" "+(S.area.trim()||"附近");return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(q)}
+function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2200)}
+function weekStats(){const wk=S.history.filter(x=>Date.now()-x.t<7*864e5);
+  return {g:wk.filter(x=>x.h>=4).length,m:wk.filter(x=>x.h===3).length,j:wk.filter(x=>x.h<=2).length,n:wk.length}}
+function balanceBar(){const w=weekStats();if(!w.n)return "";
+  const pct=k=>(w[k]/w.n*100).toFixed(1)+"%";
+  return `<div class="card" style="gap:8px"><div class="row" style="justify-content:space-between"><h3>這 7 天吃得如何</h3><span class="small">${w.n} 餐</span></div>
+  <div class="balance"><span style="width:${pct("g")};background:var(--good)"></span><span style="width:${pct("m")};background:var(--mid)"></span><span style="width:${pct("j")};background:var(--junk)"></span></div>
+  <div class="legend"><span><i class="dot" style="background:var(--good)"></i>清爽 <b>${w.g}</b></span><span><i class="dot" style="background:var(--mid)"></i>普通 <b>${w.m}</b></span><span><i class="dot" style="background:var(--junk)"></i>重口味 <b>${w.j}</b></span></div></div>`}
+const catName=c=>CUISINES[c]||"自己煮";
+/* little line drawings per dish form — 飯 bowl, 麵 noodles, 湯 pot, 餅 sandwich, 其他 plate */
+const ICONS={
+ "飯":`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 24h34c0 9-7.6 16-17 16S7 33 7 24z" fill="#fff"/><path d="M12 24c0-6 5-10 12-10s12 4 12 10"/><circle cx="19" cy="19" r="1" fill="currentColor"/><circle cx="25" cy="17" r="1" fill="currentColor"/><circle cx="29" cy="21" r="1" fill="currentColor"/><path d="M18 40h12"/></svg>`,
+ "麵":`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 26h36c0 8.5-8 14-18 14S6 34.5 6 26z" fill="#fff"/><path d="M14 26c1-4 3-4 4 0s3 4 4 0 3-4 4 0 3 4 4 0"/><path d="M30 6 20 22M38 8 26 22"/></svg>`,
+ "湯":`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20h30v12a8 8 0 0 1-8 8H17a8 8 0 0 1-8-8z" fill="#fff"/><path d="M5 22h4M39 22h4M8 20h32"/><path d="M18 8c-2 2 2 4 0 6M24 6c-2 2 2 4 0 6M30 8c-2 2 2 4 0 6"/></svg>`,
+ "餅":`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20c0-6 7-10 16-10s16 4 16 10z" fill="#fff"/><path d="M7 25c4-2 6 2 9 0s5 2 8 0 5 2 8 0 6 2 9 0"/><rect x="8" y="30" width="32" height="7" rx="3.5" fill="#fff"/></svg>`,
+ "其他":`<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="25" cy="30" rx="16" ry="9" fill="#fff"/><path d="M17 28c2-5 6-7 9-5s7 0 8 4"/><path d="M6 8v12M4 8v6a2 2 0 0 0 4 0V8M6 20v20"/></svg>`};
+/* illustrated versions live in img/food/; if one fails to load, the line drawing above takes its place */
+const FOOD_IMG={"飯":"rice","麵":"noodle","湯":"soup","餅":"bread","其他":"plate"};
+function foodFallback(el){const k=el.dataset.f;el.parentNode.innerHTML=ICONS[k]||ICONS["其他"]}
+const icon=d=>{const k=FOOD_IMG[d.f]?d.f:"其他";
+  return `<img src="img/food/${FOOD_IMG[k]}.png" alt="" width="256" height="256" decoding="async" data-f="${k}" onerror="foodFallback(this)">`};
+function greeting(){return {b:["早安！","早餐想吃點什麼？"],l:["午安～","午餐吃什麼好呢？"],s:["下午好！","來點小點心吧"],d:["辛苦了！","晚餐來點好吃的"],n:["還沒睡？","宵夜吃一點就好喔"]}[meal]}
+
+/* ---------- 附近的店（只在獨立版啟用） ---------- */
+const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return null}};
+const GKEY="whatToEat.gkey",FAVKEY="whatToEat.favs",NEARKEY="whatToEat.near";
+let outSrc=STANDALONE?"near":"dish";
+let near={status:"idle",msg:"",places:[],src:"",lat:null,lng:null,at:0,radius:0,label:""};
+let placePicks=[];
+let FAVS=[];try{FAVS=JSON.parse(LS(FAVKEY)||"[]")||[]}catch(e){FAVS=[]}
+/* restaurant name keywords → category; order matters (chains and specific words first) */
+const NAME_CATS=[
+ ["fast",/麥當勞|肯德基|摩斯|漢堡王|必勝客|達美樂|頂呱呱|丹丹漢堡|拿坡里|popeyes|胖老爹|subway|mcdonald|kfc|burger king|domino|pizza hut|mos burger/i],
+ ["brunch",/早午餐|brunch|吐司|三明治|貝果|bagel/i],
+ ["tw_bfast",/早餐|蛋餅|美而美|麥味登|拉亞|弘爺|q ?burger|豆漿|饅頭/i],
+ ["sweet",/豆花|冰店|剉冰|甜點|甜品|蛋糕|鬆餅|雞蛋糕|車輪餅|紅豆餅|仙草|湯圓|手搖|茶飲|飲料|奶茶|珍珠|冰淇淋|gelato|dessert|cake|tea/i],
+ ["hotpot",/火鍋|鍋物|涮|麻辣鍋|薑母鴨|羊肉爐|石頭火鍋|壽喜燒|hot ?pot/i],
+ ["bbq",/燒肉|燒烤|烤肉|串燒|炭火|居酒屋|烤魚|鐵板燒|yakiniku|izakaya|teppan|bbq/i],
+ ["jp_noodle",/拉麵|ラーメン|沾麵|烏龍|蕎麥|ramen|udon/i],
+ ["sushi",/壽司|すし|sushi|生魚片|海鮮丼/i],
+ ["kr",/韓式|韓國|韓|拌飯|豆腐鍋|部隊鍋|飯捲|korean/i],
+ ["thai",/泰式|泰國|泰菜|泰味|打拋|冬蔭|thai/i],
+ ["viet",/越南|越式|河粉|pho|banh/i],
+ ["indian",/印度|南洋|馬來|新加坡|星馬|印尼|海南雞|叻沙|curry house|indian|indonesia/i],
+ ["mexican",/墨西哥|塔可|taco|burrito/i],
+ ["med",/地中海|中東|希臘|土耳其|沙威瑪|kebab|mediterranean/i],
+ ["italian",/義大利|義式|披薩|pizza|pasta|燉飯|trattoria|osteria|pizzeria/i],
+ ["fried",/鹽酥雞|雞排|炸雞|炸物|鹹酥|香雞|臭豆腐|地瓜球/],
+ ["american",/美式|漢堡|牛排|steak|burger|diner/i],
+ ["healthy",/健康餐|餐盒|沙拉|salad|poke|波奇|舒肥|低卡|健身/i],
+ ["veg",/素食|蔬食|全素|蛋奶素|vegan|vegetarian/i],
+ ["canton",/港式|茶餐廳|燒臘|燒鵝|飲茶|點心|粵|煲仔/],
+ ["sichuan",/川菜|麻辣|四川|湘菜|重慶|酸菜魚|水煮魚|川味/],
+ ["dumpling",/餃|鍋貼|包子|小籠|湯包|餛飩|抄手|水煎包|生煎/],
+ ["jp_don",/丼|定食|日式|食堂|咖哩|豬排|とんかつ|japanese/i],
+ ["congee",/粥|雞湯|魚湯|湯品|虱目魚|藥燉/],
+ ["tw_snack",/小吃|滷味|肉圓|蚵仔|刈包|米糕|油飯|碗粿|胡椒餅|夜市|古早味|鹹水雞|黑白切|米粉湯|肉羹|魷魚羹/],
+ ["noodle",/麵|麵館|麵店|刀削|粄條|擔仔/],
+ ["tw_rice",/便當|自助餐|快餐|滷肉飯|雞肉飯|飯館|排骨飯|燴飯|炒飯|熱炒|快炒|餐館|飯包|美食廣場|food court/i],
+ ["brunch",/咖啡|cafe|café|coffee/i],
+];
+const GTYPE_CATS={breakfast_restaurant:"tw_bfast",brunch_restaurant:"brunch",cafe:"brunch",coffee_shop:"brunch",sandwich_shop:"brunch",bakery:"sweet",dessert_shop:"sweet",dessert_restaurant:"sweet",ice_cream_shop:"sweet",juice_shop:"sweet",tea_house:"sweet",confectionery:"sweet",
+ chinese_restaurant:"tw_rice",taiwanese_restaurant:"tw_rice",cantonese_restaurant:"canton",dim_sum_restaurant:"canton",sichuan_restaurant:"sichuan",hot_pot_restaurant:"hotpot",noodle_shop:"noodle",dumpling_restaurant:"dumpling",
+ japanese_restaurant:"jp_don",ramen_restaurant:"jp_noodle",sushi_restaurant:"sushi",korean_restaurant:"kr",korean_barbecue_restaurant:"bbq",japanese_izakaya_restaurant:"bbq",yakiniku_restaurant:"bbq",barbecue_restaurant:"bbq",
+ thai_restaurant:"thai",vietnamese_restaurant:"viet",indian_restaurant:"indian",indonesian_restaurant:"indian",malaysian_restaurant:"indian",
+ italian_restaurant:"italian",pizza_restaurant:"italian",american_restaurant:"american",hamburger_restaurant:"american",steak_house:"american",mexican_restaurant:"mexican",
+ mediterranean_restaurant:"med",middle_eastern_restaurant:"med",greek_restaurant:"med",turkish_restaurant:"med",lebanese_restaurant:"med",
+ fast_food_restaurant:"fast",chicken_restaurant:"fried",vegetarian_restaurant:"veg",vegan_restaurant:"veg",salad_shop:"healthy",seafood_restaurant:"tw_rice"};
+const OSM_CUISINE={indonesian:"indian",fried_food:"fried",teppanyaki:"bbq",regional:"tw_rice",beef_noodles:"noodle",beef_bowl:"jp_don",udon:"jp_noodle",soba:"jp_noodle",noodles:"noodle",rice:"tw_rice",bento:"tw_rice",crepe:"sweet",donut:"sweet",juice:"sweet",chinese:"tw_rice",taiwanese:"tw_rice",noodle:"noodle",ramen:"jp_noodle",japanese:"jp_don",sushi:"sushi",korean:"kr",thai:"thai",vietnamese:"viet",indian:"indian",malaysian:"indian",
+ italian:"italian",pizza:"italian",burger:"american",american:"american",steak_house:"american",mexican:"mexican",mediterranean:"med",greek:"med",turkish:"med",kebab:"med",
+ hot_pot:"hotpot",dumpling:"dumpling",breakfast:"tw_bfast",coffee_shop:"brunch",cafe:"brunch",sandwich:"brunch",cake:"sweet",dessert:"sweet",ice_cream:"sweet",bubble_tea:"sweet",tea:"sweet",
+ chicken:"fried",fried_chicken:"fried",vegetarian:"veg",vegan:"veg",salad:"healthy",seafood:"tw_rice",barbecue:"bbq",bbq:"bbq",cantonese:"canton",dim_sum:"canton",sichuan:"sichuan",hunan:"sichuan",congee:"congee"};
+/* typical 清爽度 and meal fit per category, worked out from the dish list so the two stay consistent */
+const CAT_H={},CAT_MEAL={};
+for(const c of Object.keys(CUISINES)){const ds=DISHES.filter(d=>d.c===c);if(!ds.length)continue;
+  CAT_H[c]=Math.round(ds.reduce((a,d)=>a+d.h,0)/ds.length);
+  CAT_MEAL[c]={};for(const k of MEAL_KEYS)CAT_MEAL[c][k]=ds.filter(d=>d.m.includes(k)).length/ds.length}
+const UNKNOWN_MEAL={b:.2,l:.8,s:.3,d:.8,n:.4};
+const CAT_FORM={noodle:"麵",jp_noodle:"麵",viet:"麵",hotpot:"湯",congee:"湯",tw_bfast:"餅",brunch:"餅",american:"餅",mexican:"餅",fast:"餅",tw_rice:"飯",jp_don:"飯",sushi:"飯",healthy:"飯",veg:"飯",canton:"飯",thai:"飯",indian:"飯",kr:"飯",sichuan:"飯",italian:"麵"};
+function classifyPlace(name,gtypes=[],cuisine=""){
+  let c=(NAME_CATS.find(([,rx])=>rx.test(name))||[])[0];
+  if(!c)for(const t of gtypes)if(GTYPE_CATS[t]){c=GTYPE_CATS[t];break}
+  if(!c)for(const v of String(cuisine).toLowerCase().split(/[;,]\s*/))if(OSM_CUISINE[v]){c=OSM_CUISINE[v];break}
+  c=c||"";
+  let h=CAT_H[c]||3;
+  if(/炸|雞排|鹽酥|鹹酥/.test(name))h=Math.min(h,1);
+  if(/健康|沙拉|蔬食|餐盒|舒肥|poke|salad/i.test(name))h=Math.max(h,5);
+  const t=[];
+  if(/麻辣|辣|川味|川菜|四川|重慶/.test(name)||["sichuan","thai"].includes(c))t.push("辣");
+  if(/牛肉|牛排|牛雜|牛|steak/i.test(name)||gtypes.includes("steak_house"))t.push("牛");
+  if(/豬|滷肉|排骨|燒臘|叉燒|豚|拉麵|ramen/i.test(name))t.push("豬");
+  if(/海鮮|魚|蝦|蚵|壽司|鮮|蟹|sushi|seafood/i.test(name)||gtypes.includes("seafood_restaurant")||c==="sushi")t.push("海鮮");
+  if(c==="veg"||/素食|蔬食|vegan|vegetarian/i.test(name))t.push("素");
+  return {c,h,t,f:CAT_FORM[c]||"其他"}}
+function distM(a,b,c,d){const R=6371e3,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b);
+  const x=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return Math.round(2*R*Math.asin(Math.sqrt(x)))}
+const fmtDist=m=>m<1000?`${Math.round(m/10)*10} 公尺`:`${(m/1000).toFixed(1)} 公里`;
+const normName=n=>String(n).toLowerCase().replace(/[\s\p{P}\p{S}]/gu,"").replace(/(總店|本店|分店|門市|店)$/,"");
+function isFav(p){const nn=normName(p.n);
+  // the name has to match; the saved location only rules out a same-named branch far away
+  return FAVS.some(f=>{const fn=normName(f.name);
+    const nameOk=fn&&(fn===nn||(Math.min(fn.length,nn.length)>=3&&(fn.includes(nn)||nn.includes(fn))));
+    if(!nameOk)return false;
+    return f.lat==null||p.lat==null||distM(f.lat,f.lng,p.lat,p.lng)<3000})}
+function placeLabel(p){return CUISINES[p.c]||"餐廳"}
+function navUrl(p){return `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=walking`}
+function infoUrl(p){return p.url||`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.n)}${p.gid?`&query_place_id=${encodeURIComponent(p.gid)}`:""}`}
+
+/* --- location --- */
+function locate(){return new Promise((ok,bad)=>{
+  if(!("geolocation"in navigator))return bad(new Error("這個瀏覽器不支援定位。"));
+  navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude}),
+    e=>bad(new Error(e.code===1?"沒有定位權限。請到瀏覽器或手機設定允許這個網站使用位置，或改用下面的「常去地點」。":e.code===3?"定位逾時，到窗邊或室外再試一次。":"暫時抓不到位置，再試一次。")),
+    {enableHighAccuracy:false,timeout:12000,maximumAge:120000})})}
+
+/* --- Google Places (needs the person's own Maps API key) --- */
+let gmPromise=null;
+function loadGoogle(key){
+  if(gmPromise)return gmPromise;
+  gmPromise=new Promise((ok,bad)=>{
+    window.gm_authFailure=()=>{gmPromise=null;bad(new Error("Google 金鑰無法使用：請確認已啟用 Maps JavaScript API 和 Places API (New)，而且金鑰允許這個網址。"))};
+    window.__gmReady=()=>ok(google.maps.importLibrary("places"));
+    const s=document.createElement("script");
+    s.src=`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&language=zh-TW&region=TW&callback=__gmReady`;
+    s.async=true;s.onerror=()=>{gmPromise=null;bad(new Error("連不到 Google 地圖，檢查一下網路。"))};
+    document.head.appendChild(s)});
+  return gmPromise}
+const GFIELDS=["id","displayName","primaryType","types","rating","userRatingCount","priceLevel","location","regularOpeningHours","utcOffsetMinutes","businessStatus","formattedAddress","googleMapsURI"];
+const PRICE={FREE:0,INEXPENSIVE:1,MODERATE:2,EXPENSIVE:3,VERY_EXPENSIVE:4,PRICE_LEVEL_INEXPENSIVE:1,PRICE_LEVEL_MODERATE:2,PRICE_LEVEL_EXPENSIVE:3,PRICE_LEVEL_VERY_EXPENSIVE:4};
+async function googleNearby(key,lat,lng,radius){
+  const {Place,SearchNearbyRankPreference}=await loadGoogle(key);
+  const base={fields:GFIELDS,locationRestriction:{center:{lat,lng},radius},maxResultCount:20,language:"zh-TW",region:"tw"};
+  const extra=meal==="b"?["breakfast_restaurant","cafe","bakery"]:meal==="s"?["cafe","bakery","ice_cream_shop"]:["restaurant","meal_takeaway","fast_food_restaurant"];
+  const calls=[{...base,includedTypes:["restaurant"],rankPreference:SearchNearbyRankPreference.POPULARITY},
+               {...base,includedTypes:extra,rankPreference:SearchNearbyRankPreference.DISTANCE}];
+  const res=await Promise.allSettled(calls.map(r=>Place.searchNearby(r)));
+  const bad=res.find(r=>r.status==="rejected");if(bad&&res.every(r=>r.status==="rejected"))throw new Error("Google 地圖查詢失敗："+(bad.reason&&bad.reason.message||"未知錯誤"));
+  const seen=new Map();
+  for(const r of res)if(r.status==="fulfilled")for(const p of r.value.places||[])if(!seen.has(p.id))seen.set(p.id,p);
+  const out=[];
+  for(const p of seen.values()){
+    if(p.businessStatus&&p.businessStatus!=="OPERATIONAL")continue;
+    const n=p.displayName||"";if(!n)continue;
+    let open;try{open=p.regularOpeningHours?await p.isOpen():undefined}catch(e){open=undefined}
+    const plat=p.location.lat(),plng=p.location.lng();
+    out.push({id:"g:"+p.id,gid:p.id,n,lat:plat,lng:plng,dist:distM(lat,lng,plat,plng),rating:p.rating||null,reviews:p.userRatingCount||0,
+      price:PRICE[p.priceLevel]??null,open,addr:p.formattedAddress||"",url:p.googleMapsURI||"",src:"google",...classifyPlace(n,p.types||[])})}
+  return out}
+async function googleGeocode(key,q){
+  const {Place}=await loadGoogle(key);
+  const {places}=await Place.searchByText({textQuery:q,fields:["location","displayName"],maxResultCount:1,language:"zh-TW",region:"tw"});
+  if(!places||!places.length)throw new Error(`找不到「${q}」這個地點。`);
+  return {lat:places[0].location.lat(),lng:places[0].location.lng()}}
+
+/* --- OpenStreetMap (free, no key) --- */
+async function osmNearby(lat,lng,radius){
+  const q=`[out:json][timeout:25];nwr(around:${radius},${lat},${lng})[amenity~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"][name];out center tags 150;`;
+  // public Overpass servers are sometimes busy or refuse a network: try them in turn, 20 s each
+  const SERVERS=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+  let j=null;
+  for(const url of SERVERS){
+    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),20000);
+    try{const r=await fetch(url,{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"},signal:ctl.signal});
+      if(r.ok){j=await r.json();break}}catch(e){}finally{clearTimeout(t)}}
+  if(!j)throw new Error("OpenStreetMap 的伺服器現在都很忙，等一下再試，或改用 Google 金鑰。");
+  const out=[];
+  for(const e of j.elements||[]){
+    const t=e.tags||{},n=t["name:zh"]||t.name;if(!n)continue;
+    const plat=e.lat??(e.center&&e.center.lat),plng=e.lon??(e.center&&e.center.lon);if(plat==null)continue;
+    let cls=classifyPlace(n,[],t.cuisine||"");
+    if(!cls.c&&t.amenity==="fast_food")cls={...cls,c:"tw_snack",h:CAT_H.tw_snack||3};
+    if(!cls.c&&(t.amenity==="cafe"))cls={...cls,c:"brunch",h:CAT_H.brunch||3};
+    if(!cls.c&&t.amenity==="food_court")cls={...cls,c:"tw_rice",h:CAT_H.tw_rice||3};
+    if(!cls.c&&t.amenity==="ice_cream")cls={...cls,c:"sweet",h:CAT_H.sweet||2};
+    if(t["diet:vegetarian"]==="only"||t["diet:vegan"]==="only")cls.t=[...new Set([...cls.t,"素"])];
+    out.push({id:"o:"+e.type+e.id,n,lat:plat,lng:plng,dist:distM(lat,lng,plat,plng),rating:null,reviews:0,price:null,open:undefined,
+      addr:[t["addr:city"],t["addr:district"],t["addr:street"],t["addr:housenumber"]].filter(Boolean).join(""),src:"osm",...cls})}
+  return out}
+async function osmGeocode(q){
+  const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),15000);
+  let j=[];
+  try{const r=await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tw&accept-language=zh-TW&q=${encodeURIComponent(q)}`,{signal:ctl.signal});j=r.ok?await r.json():[]}
+  catch(e){throw new Error("查地點逾時了，檢查一下網路再試。")}finally{clearTimeout(t)}if(!j.length)throw new Error(`找不到「${q}」這個地點。`);
+  return {lat:+j[0].lat,lng:+j[0].lon}}
+
+/* --- fetch + cache --- */
+async function findNearby(how,opt={}){
+  const key=LS(GKEY)||"",radius=S.radius||1000,place=how==="area"?(opt.q||S.area):"";
+  near={...near,status:"locating",msg:how==="area"?`找「${place}」的位置…`:"正在找你在哪裡…"};render();
+  try{
+    const pos=how==="area"?(key?await googleGeocode(key,place):await osmGeocode(place)):await locate();
+    const src=key?"google":"osm";
+    const ck=`${src}|${pos.lat.toFixed(3)}|${pos.lng.toFixed(3)}|${radius}|${src==="google"?meal:""}`;
+    let cache=null;try{cache=JSON.parse(LS(NEARKEY)||"null")}catch(e){}
+    let places;
+    if(cache&&cache.k===ck&&Date.now()-cache.at<15*60e3)places=cache.places;   // reuse for 15 min: saves Google quota
+    else{
+      near={...near,status:"loading",msg:src==="google"?"向 Google 地圖查附近的店…":"向 OpenStreetMap 查附近的店…"};render();
+      places=src==="google"?await googleNearby(key,pos.lat,pos.lng,radius):await osmNearby(pos.lat,pos.lng,radius);
+      LS(NEARKEY,JSON.stringify({k:ck,at:Date.now(),places}))}
+    // saved Google Maps favourites that sit inside the circle but weren't returned
+    for(const f of FAVS){if(f.lat==null)continue;const d=distM(pos.lat,pos.lng,f.lat,f.lng);
+      if(d<=radius&&!places.some(p=>normName(p.n)===normName(f.name)||distM(p.lat,p.lng,f.lat,f.lng)<40))
+        places.push({id:"f:"+normName(f.name),n:f.name,lat:f.lat,lng:f.lng,dist:d,rating:null,reviews:0,price:null,open:undefined,addr:f.addr||"",url:f.url||"",src:"fav",...classifyPlace(f.name)})}
+    places.forEach(p=>p.fav=isFav(p));
+    near={status:"ready",msg:"",places,src,lat:pos.lat,lng:pos.lng,at:Date.now(),radius,how,q:place,label:how==="area"?place:"你附近",note:opt.note||""};
+    drawPlaces();
+  }catch(e){
+    // GPS failed on the automatic first try: fall back to the usual area instead of stopping
+    if(opt.auto&&how==="gps"&&S.area)return findNearby("area",{note:"抓不到 GPS，先用常去地點找。"});
+    near={...near,status:"error",msg:e&&e.message||"查詢失敗，再試一次。"}}
+  render()}
+/* eating out starts by finding where you are: locate on its own the first time, and again when the app comes back after a while */
+let nearTried=false;
+function autoNear(){
+  if(!(STANDALONE&&view==="pick"&&mode==="out"&&outSrc==="near"))return;
+  if(near.status==="idle"&&!nearTried){nearTried=true;findNearby("gps",{auto:true})}}
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState!=="visible"||!(STANDALONE&&view==="pick"&&mode==="out"&&outSrc==="near"))return;
+  if(near.status==="ready"&&Date.now()-near.at>15*60e3)findNearby(near.how||"gps",{auto:true,q:near.q})});
+
+/* --- scoring nearby places with the same learned preferences as dishes --- */
+function placeDays(id){for(let i=S.history.length-1;i>=0;i--)if(S.history[i].id===id)return (Date.now()-S.history[i].t)/864e5;return 99}
+function placeScore(p){
+  let s=1;
+  if(p.c){if(S.likes.includes(p.c))s*=1.8;if(S.dislikes.includes(p.c))s*=0.12;s*=S.cw[p.c]||1}
+  s*=S.fw[p.f]||1;for(const t of p.t)s*=S.tw[t]||1;
+  if(p.t.includes("辣")){if(S.spicy==="no")s*=0.1;else if(S.spicy==="love")s*=1.3}
+  s*=S.goal==="lean"?0.15+p.h*0.4:S.goal==="muscle"?0.4+p.h*0.3:0.5+p.h*0.25;
+  s*=0.1+((CAT_MEAL[p.c]||UNKNOWN_MEAL)[meal]??0.5);
+  if(p.rating)s*=Math.max(.4,Math.min(1.8,1+(p.rating-3.8)*0.6))*(p.reviews<10?0.85:1);
+  s*=0.35+0.65*Math.exp(-p.dist/Math.max(400,(S.radius||1000)*0.6));
+  s*=S.pw&&S.pw[p.id]||1;
+  if(p.fav)s*=1.8;
+  const d=placeDays(p.id);if(d<2)s*=0.2;else if(d<5)s*=0.6;
+  return s}
+function placePool(){
+  const veg=S.avoid.includes("葷");
+  let p=near.places.filter(x=>x.open!==false&&kindOk(x)&&!x.t.some(t=>S.avoid.includes(t)&&t!=="素")&&(!veg||x.t.includes("素")));
+  if(junkGuard().on){const clean=p.filter(x=>x.h>=3);if(clean.length>=3)p=clean}
+  return p}
+function drawPlaces(){
+  const p=placePool().map(d=>({d,w:placeScore(d)}));const out=[];
+  while(out.length<3&&p.length){const tot=p.reduce((a,b)=>a+b.w,0);let r=Math.random()*tot,i=0;
+    for(;i<p.length-1;i++){r-=p[i].w;if(r<=0)break}out.push(p[i].d);p.splice(i,1)}
+  placePicks=out}
+function placeReason(p){
+  const g=junkGuard();
+  if(p.fav)return "你在 Google 地圖收藏過這家。";
+  if(g.on&&p.h>=4)return "最近吃得比較重口味，這家清爽一點。";
+  if((S.pw&&S.pw[p.id]||1)>1.2)return "你之前來過，應該不會踩雷。";
+  if(p.c&&(S.likes.includes(p.c)||(S.cw[p.c]||1)>1.2))return `你常選${CUISINES[p.c]}，這家剛好是。`;
+  if(p.rating>=4.5&&p.reviews>=50)return `評分 ${p.rating}，${p.reviews} 則評論，口碑不錯。`;
+  if(p.dist<250)return "走路就到，很近。";
+  return "附近換個口味試試。"}
+function learnPlace(p,k){
+  S.pw=S.pw||{};const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  const fake={id:p.id,n:p.n,c:p.c||"",h:p.h,f:p.f,t:p.t};
+  if(k==="yes"){S.pw[p.id]=clamp((S.pw[p.id]||1)*1.3,.1,3)}else S.pw[p.id]=clamp((S.pw[p.id]||1)*0.5,.1,3);
+  learn(fake,k)}  // reuses dish learning: category, type, tags and history
+function nearbyCard(){
+  const key=LS(GKEY),busy=near.status==="locating"||near.status==="loading";
+  const radii=[[500,"500 公尺"],[1000,"1 公里"],[2000,"2 公里"]];
+  if(near.status==="ready")return `<div class="card" style="gap:10px;padding:14px 16px">
+    ${near.note?`<p class="small" style="margin:0">${esc(near.note)}</p>`:""}
+    <div class="row" style="justify-content:space-between"><span style="font-family:var(--display)">${esc(near.label)} ${fmtDist(near.radius)}內有 ${near.places.length} 家</span>
+    <span class="tag">${near.src==="google"?"Google 地圖":"OpenStreetMap"}</span></div>
+    ${chipGroup("radius",radii.map(([v,l])=>[String(v),l]),String(S.radius||1000),false)}
+    <div class="row"><button class="btn line" id="relocate" style="padding:8px 12px;font-size:14px">重新定位</button>${S.area&&near.q!==S.area?`<button class="btn line" id="use-area" style="padding:8px 12px;font-size:14px">改用「${esc(S.area)}」</button>`:""}
+    <button class="btn line" id="to-dish" style="padding:8px 12px;font-size:14px">改看菜色</button></div></div>`;
+  if(near.status!=="error")return `<div class="card" style="align-items:center;text-align:center;gap:10px">
+    <div class="plate" aria-hidden="true">${icon({f:"飯"})}</div>
+    <h2 style="margin:0">先看看你在哪裡</h2>
+    <p class="msg" style="margin:0">${busy?esc(near.msg):"準備定位…"}</p>
+    <p class="small" style="margin:0">知道位置之後，才從附近真的有開的店裡挑。手機問要不要分享位置時，請選允許。</p></div>`;
+  return `<div class="card">
+    <h2>還不知道你在哪裡</h2>
+    <p class="msg" style="color:var(--junk);margin:0">${esc(near.msg)}</p>
+    <button class="btn primary" id="locate">再定位一次</button>
+    <label class="f">或直接輸入你現在在哪<span class="row" style="flex-wrap:nowrap"><input type="text" id="where-q" placeholder="例：台北車站、公司地址" value="${esc(near.q||S.area)}" style="flex:1"><button class="btn ghost" id="where-go" style="padding:8px 14px">找</button></span></label>
+    <p class="small" style="margin:0">${key?"用 Google 地圖查附近的店。":"用免費的 OpenStreetMap 查附近的店；到「喜好」填入 Google 金鑰，店家會更齊全、還有評分。"}</p>
+    <button class="btn line" id="to-dish">先不管位置，推一道菜就好</button></div>`}
+function placeHero(a,alts){
+  const price=a.price?"$".repeat(a.price):"";
+  return `<article class="card hero" aria-live="polite">
+    <span class="label">${MEALS[meal]}就去這家！</span>
+    <div class="top-row"><div class="plate" aria-hidden="true">${icon(a)}</div><p class="name" id="hero-name">${esc(a.n)}</p></div>
+    <div class="meta"><span class="tag">${placeLabel(a)}</span>${meter(a.h)}<span>${fmtDist(a.dist)}</span>${a.rating?`<span>★ ${a.rating}（${a.reviews}）</span>`:""}${price?`<span>${price}</span>`:""}${a.open===true?`<span class="tag">營業中</span>`:""}${a.fav?`<span class="tag">你收藏過</span>`:""}</div>
+    <p class="why">${placeReason(a)}</p>
+    <div class="actions">
+      <button class="btn primary" id="p-yes">就吃這家</button>
+      <a class="btn ghost" href="${esc(navUrl(a))}" target="_blank" rel="noopener">帶我去</a>
+      <button class="btn line" id="reroll">換一家</button>
+      <button class="btn line" id="p-nope">不想吃這家</button>
+    </div>
+    <p class="small" style="margin:0">${a.addr?esc(a.addr)+"・":""}<a href="${esc(infoUrl(a))}" target="_blank" rel="noopener">在 Google 地圖看評論和菜單</a></p>
+  </article>`+(alts.length?`<div><h3 style="margin-bottom:8px">或者這幾家</h3><div class="alts">${alts.map((d,i)=>`<button class="alt" data-palt="${i+1}"><span class="mini" aria-hidden="true">${icon(d)}</span><b>${esc(d.n)}</b><span class="meta">${meter(d.h)}</span><span class="small">${placeLabel(d)} · ${fmtDist(d.dist)}${d.rating?" · ★"+d.rating:""}</span></button>`).join("")}</div></div>`:"")}
+function bindNearby(){
+  const on=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
+  on("#locate",()=>findNearby("gps"));on("#relocate",()=>findNearby("gps"));on("#use-area",()=>findNearby("area"));
+  const wq=$("#where-q"),go=()=>{const q=wq.value.trim();if(q)findNearby("area",{q})};
+  on("#where-go",go);if(wq)wq.onkeydown=e=>{if(e.key==="Enter")go()};
+  on("#to-dish",()=>{outSrc="dish";picks=[];render()});on("#to-near",()=>{outSrc="near";if(near.status==="ready")render();else{nearTried=true;findNearby("gps",{auto:true})}});
+  const rg=document.querySelector('[data-group="radius"]');
+  if(rg)rg.onclick=e=>{const b=e.target.closest("button");if(!b)return;S.radius=+b.dataset.v;commit();findNearby(near.how||"gps",{q:near.q})};
+  const a=placePicks[0];if(!a)return;
+  on("#p-yes",()=>{learnPlace(a,"yes");toast("記下了：「"+a.n+"」，祝用餐愉快");drawPlaces();render()});
+  on("#p-nope",()=>{learnPlace(a,"no");toast("好，之後少推這家");placePicks.shift();if(placePicks.length<2)drawPlaces();render()});
+  document.querySelectorAll("[data-palt]").forEach(b=>b.onclick=()=>{const i=+b.dataset.palt;[placePicks[0],placePicks[i]]=[placePicks[i],placePicks[0]];render()})}
+
+/* --- Google Takeout favourites: 已儲存的地點.json (GeoJSON) or a saved-list .csv --- */
+function parseCSV(txt){const rows=[];let row=[],cur="",q=false;
+  for(let i=0;i<txt.length;i++){const ch=txt[i];
+    if(q){if(ch==='"'){if(txt[i+1]==='"'){cur+='"';i++}else q=false}else cur+=ch}
+    else if(ch==='"')q=true;else if(ch===","){row.push(cur);cur=""}else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&txt[i+1]==="\n")i++;row.push(cur);rows.push(row);row=[];cur=""}else cur+=ch}
+  if(cur||row.length){row.push(cur);rows.push(row)}return rows.filter(r=>r.some(c=>c.trim()))}
+async function importFavs(file){
+  const txt=(await file.text()).replace(/^﻿/,"");const got=[];
+  if(/\.csv$/i.test(file.name)){
+    const rows=parseCSV(txt),h=(rows.shift()||[]).map(x=>x.trim().toLowerCase());
+    const ni=h.findIndex(x=>/^(title|標題|名稱|name)$/.test(x)),ui=h.findIndex(x=>/^(url|網址)$/.test(x));
+    for(const r of rows){const name=(r[ni<0?0:ni]||"").trim();if(name)got.push({name,url:(r[ui]||"").trim(),lat:null,lng:null})}
+  }else{
+    const j=JSON.parse(txt);const feats=Array.isArray(j.features)?j.features:[];
+    for(const f of feats){const pr=f.properties||{},loc=pr.location||{};
+      const name=(loc.name||pr.Title||pr.name||"").trim();if(!name)continue;
+      const co=f.geometry&&f.geometry.coordinates;const ok=Array.isArray(co)&&(co[0]||co[1]);
+      got.push({name,url:pr.google_maps_url||(pr["Google Maps URL"])||"",addr:loc.address||"",lat:ok?+co[1]:null,lng:ok?+co[0]:null})}}
+  const have=new Set(FAVS.map(f=>normName(f.name)));let added=0;
+  for(const f of got){const k=normName(f.name);if(!k||have.has(k))continue;have.add(k);FAVS.push(f);added++}
+  LS(FAVKEY,JSON.stringify(FAVS.slice(-3000)));LS(NEARKEY,null);
+  if(near.places.length)near.places.forEach(p=>p.fav=isFav(p));
+  return {added,total:got.length}}
+
+/* ---------- views ---------- */
+function render(){
+  $("#tabs").hidden=!S.onboarded;
+  const tabOf=view==="add"?"recipes":view==="onboard"?"settings":view;
+  document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab===tabOf?"page":"false"));
+  const app=$("#app");
+  if(!S.onboarded||view==="onboard"){app.innerHTML=onboardView();bindOnboard();return}
+  if(view==="pick"){if(!picks.length)draw();app.innerHTML=pickView();bindPick()}
+  else if(view==="history"){app.innerHTML=historyView()}
+  else if(view==="recipes"){app.innerHTML=recipesView();bindRecipes()}
+  else if(view==="add"){app.innerHTML=addView();bindAdd()}
+  else {app.innerHTML=settingsView();bindSettings()}
+  window.scrollTo(0,0)}
+
+function chipGroup(name,items,sel,multi,cls="",wrap="row"){return `<div class="${wrap}" data-group="${name}" data-multi="${multi?1:0}">${items.map(([v,l])=>`<button type="button" class="chip ${cls}" data-v="${v}" aria-pressed="${(multi?sel.includes(v):sel===v)}">${l}</button>`).join("")}</div>`}
+function catPicker(name,sel,cls){return `<div class="step" data-cat="${name}" style="gap:12px">${GROUPS.map(([g,items])=>`<div class="grp"><span>${g}</span>${chipGroup(name,Object.entries(items),sel,true,cls)}</div>`).join("")}</div>`}
+function onboardView(){const first=!S.onboarded;return `
+  <header class="top"><div class="hero-ob"><div class="plate" aria-hidden="true">${icon({f:"飯"})}</div><div class="hello"><small>${first?"嗨，初次見面！":"想換口味了？"}</small><h1>${first?"先認識你一下":"重新設定喜好"}</h1></div></div></header>
+  <p class="sub" style="margin:0">回答幾題就好，之後你每選一次，推薦就會更懂你。隨時可以在「喜好」修改。</p>
+  <div class="card ob">
+    <div class="step"><span class="q">平常最喜歡吃哪些？（可複選）</span>${catPicker("likes",S.likes,"")}</div>
+  </div>
+  <div class="card ob">
+    <div class="step"><span class="q">比較不想吃的？（可略過）</span>${catPicker("dislikes",S.dislikes,"no")}</div>
+  </div>
+  <div class="card ob">
+    <div class="step"><span class="q">吃辣嗎？</span>${chipGroup("spicy",[["no","不吃辣"],["ok","一點點可以"],["love","越辣越好"]],S.spicy,false)}</div>
+    <div class="step"><span class="q">有沒有不吃的？</span>${chipGroup("avoid",[["牛","不吃牛"],["豬","不吃豬"],["海鮮","不吃海鮮"],["葷","吃素"]],S.avoid,true,"no")}</div>
+    <div class="step"><span class="q">最近的飲食目標</span>${chipGroup("goal",[["balance","均衡就好"],["lean","想減脂"],["muscle","想增肌"]],S.goal,false)}</div>
+    <label class="f">常在哪一帶吃飯？（選填）<input type="text" id="ob-area" placeholder="例：台北車站、信義區、公司附近" value="${esc(S.area)}"></label>
+  </div>
+  <button class="btn primary" id="ob-done">${first?"開始推薦":"儲存"}</button>
+  ${first?`<div class="card" style="gap:8px"><h3>已經有備份檔？</h3><p class="small" style="margin:0">從另一個版本匯出的備份，可以直接匯入，不用重新回答。</p>
+    <label class="btn line" style="cursor:pointer">匯入備份<input type="file" id="ob-import" accept=".json,application/json" hidden></label><p class="msg" id="ob-import-msg"></p></div>`:""}
+  ${first?"":`<button class="btn line" id="ob-cancel">取消</button>`}`}
+function bindOnboard(){
+  const tmp={likes:[...S.likes],dislikes:[...S.dislikes],spicy:S.spicy,avoid:[...S.avoid],goal:S.goal};
+  document.querySelectorAll("[data-group]").forEach(g=>g.addEventListener("click",e=>{
+    const b=e.target.closest("button");if(!b)return;const k=g.dataset.group,v=b.dataset.v;
+    if(g.dataset.multi==="1"){const a=tmp[k];const i=a.indexOf(v);i>=0?a.splice(i,1):a.push(v);b.setAttribute("aria-pressed",i<0);
+      const other=k==="likes"?"dislikes":k==="dislikes"?"likes":null;
+      if(other&&i<0){const j=tmp[other].indexOf(v);if(j>=0){tmp[other].splice(j,1);const ob=document.querySelector(`[data-cat="${other}"] [data-v="${v}"]`);if(ob)ob.setAttribute("aria-pressed","false")}}}
+    else{tmp[k]=v;g.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))}}));
+  $("#ob-done").onclick=()=>{Object.assign(S,tmp);S.area=$("#ob-area").value.trim();const first=!S.onboarded;S.onboarded=true;commit();view="pick";picks=[];render();if(first)toast("好了！每次選擇我都會記住")};
+  const c=$("#ob-cancel");if(c)c.onclick=()=>{view="settings";render()};
+  const oi=$("#ob-import");if(oi)oi.onchange=()=>oi.files[0]&&importFile(oi.files[0],"#ob-import-msg")}
+
+function pickView(){
+  const g=junkGuard();const [a,...alts]=picks;
+  const [hi,ask]=greeting();
+  const head=`<header class="top"><div class="hello"><small>${hi}今天吃什麼？</small><h1>${ask}</h1></div><span class="date">${new Date().toLocaleDateString("zh-TW",{month:"numeric",day:"numeric",weekday:"short"})}</span></header>
+  <div class="seg" id="mode"><button data-m="out" aria-pressed="${mode==="out"}">出去吃</button><button data-m="cook" aria-pressed="${mode==="cook"}">自己煮</button></div>
+  ${chipGroup("meal",Object.entries(MEALS),meal,false)}
+  <div><h3 style="margin-bottom:6px">想吃哪一種</h3>${chipGroup("kind",KINDS,kind,false,"","scroller")}</div>
+  ${g.on?`<div class="notice">最近 6 餐有 ${g.count} 餐比較重口味，這次先不推炸物和速食。</div>`:""}`;
+  if(STANDALONE&&mode==="out"&&outSrc==="near"){
+    const [pa,...palts]=placePicks;
+    const body=near.status!=="ready"?"":pa?placeHero(pa,palts)
+      :`<div class="card"><p class="empty">附近沒有符合條件的店。試試把範圍調大、「想吃哪一種」改回不限，或換個時段。</p></div>`;
+    return head+nearbyCard()+body+balanceBar()}
+  const toNear=STANDALONE&&mode==="out"?`<button class="btn line" id="to-near">改找附近真的有的店</button>`:"";
+  if(!STANDALONE&&mode==="out"&&(whereEdit||!whereSet))return head+whereCard();
+  const whereRow=!STANDALONE&&mode==="out"?`<div class="row" style="justify-content:space-between"><span class="small">在「${esc(S.area)}」附近找</span><button class="btn line" id="where-edit" style="padding:6px 12px;font-size:14px">換地點</button></div>`:"";
+  if(!a)return head+toNear+`<div class="card"><p class="empty">這個時段沒有符合條件的選項。換個時段、把「想吃哪一種」改回不限，或到「喜好」放寬限制看看。</p></div>`;
+  const hero=`<article class="card hero" aria-live="polite">
+    <span class="label">${MEALS[meal]}就吃這個！</span>
+    <div class="top-row"><div class="plate" aria-hidden="true">${icon(a)}</div><p class="name" id="hero-name">${esc(a.n)}</p></div>
+    <div class="meta"><span class="tag">${catName(a.c)}</span>${meter(a.h)}${a.min?`<span>${a.min} 分鐘</span>`:""}${a.kcal?`<span>約 ${a.kcal} kcal</span>`:""}${a.mine?`<span class="tag">我的食譜</span>`:a.url?`<span class="tag">愛料理</span>`:""}</div>
+    <p class="why">${reason(a)}</p>
+    ${a.ing&&a.ing.length?`<details><summary>看食材與做法 ▾</summary><h3 style="margin-top:10px">食材</h3><ul>${a.ing.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><h3 style="margin-top:10px">步驟</h3><ol>${a.st.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></details>`:""}
+    <div class="actions">
+      <button class="btn primary ${mode==="cook"&&!a.url?"wide":""}" id="yes">${mode==="cook"?"就煮這個":"就吃這個"}</button>
+      ${mode==="out"?`<a class="btn ghost" href="${mapUrl(a)}" target="_blank" rel="noopener">附近哪裡有</a>`:a.url?`<a class="btn ghost" href="${esc(a.url)}" target="_blank" rel="noopener">看完整做法</a>`:""}
+      <button class="btn line" id="reroll">換一批</button>
+      <button class="btn line" id="nope">不想吃這個</button>
+    </div>
+    ${mode==="out"?`<p class="small" style="margin:0">「附近哪裡有」會開啟 Google 地圖，用你的手機定位找${S.area?"「"+esc(S.area)+"」附近":"附近"}的店。</p>`
+      :`<p class="small" style="margin:0">更多「${esc(a.n)}」的做法：${searchLinks(a.n).map(([l,u])=>`<a href="${u}" target="_blank" rel="noopener" style="color:var(--accent)">${l}</a>`).join("・")}</p>`}
+  </article>`;
+  const altHtml=alts.length?`<div><h3 style="margin-bottom:8px">或者這些</h3><div class="alts">${alts.map((d,i)=>`<button class="alt" data-alt="${i+1}"><span class="mini" aria-hidden="true">${icon(d)}</span><b>${esc(d.n)}</b><span class="meta">${meter(d.h)}</span><span class="small">${catName(d.c)}${d.min?" · "+d.min+" 分鐘":""}</span></button>`).join("")}</div></div>`:"";
+  const ai=mode==="cook"&&sampleFn?`<div class="card"><h2>冰箱裡有什麼？</h2>
+    <label class="f"><span class="sub">寫下手邊的食材，讓 Claude 依你的口味和健康目標想一道菜。</span><textarea id="fridge" placeholder="例：雞蛋、高麗菜、豆腐、半包冷凍蝦仁"></textarea></label>
+    <button class="btn ghost" id="ask">幫我想一道</button><div id="ai-out">${aiRecipe?aiHtml(aiRecipe):""}</div></div>`:"";
+  return head+toNear+whereRow+hero+altHtml+ai+balanceBar()}
+/* claude.ai version can't read GPS, so it asks once per visit where you are, then searches Google Maps around there */
+let whereSet=false,whereEdit=false;
+function whereCard(){return `<div class="card">
+  <h2>你現在在哪一帶？</h2>
+  <p class="sub" style="margin:0">先知道你在哪，推薦的菜才能直接在那附近找店。</p>
+  <label class="f"><input type="text" id="where-q" placeholder="例：台北車站、信義區、公司地址" value="${esc(S.area)}"></label>
+  <button class="btn primary" id="where-ok">就在這附近</button>
+  <p class="small" style="margin:0">這個版本沒辦法用手機定位。要自動定位、直接從附近真的有開的店推薦，請用獨立版或 APK。</p></div>`}
+function bindWhere(){
+  const q=$("#where-q");if(!q)return;
+  const ok=()=>{const v=q.value.trim();if(!v){q.focus();return}S.area=v.slice(0,60);commit();whereSet=true;whereEdit=false;render()};
+  $("#where-ok").onclick=ok;q.onkeydown=e=>{if(e.key==="Enter")ok()}}
+function aiHtml(r){return `<div class="card" style="padding:0;gap:8px"><h2>${esc(r.name||"建議料理")}</h2>
+  <div class="meta">${r.minutes?`<span>${esc(r.minutes)} 分鐘</span>`:""}${r.kcal?`<span>約 ${esc(r.kcal)} kcal</span>`:""}${r.health?meter(Math.max(1,Math.min(5,Math.round(Number(r.health))||3))):""}</div>
+  ${r.why?`<p class="why">${esc(r.why)}</p>`:""}
+  <h3>食材</h3><ul>${(r.ingredients||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+  <h3>步驟</h3><ol>${(r.steps||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>
+  <button class="btn primary" id="ai-yes">就煮這個</button></div>`}
+function bindPick(){
+  $("#mode").onclick=e=>{const b=e.target.closest("button");if(!b)return;mode=b.dataset.m;picks=[];render()};
+  document.querySelector('[data-group="meal"]').onclick=e=>{const b=e.target.closest("button");if(!b)return;meal=b.dataset.v;picks=[];if(near.status==="ready")drawPlaces();render()};
+  document.querySelector('[data-group="kind"]').onclick=e=>{const b=e.target.closest("button");if(!b)return;kind=b.dataset.v;picks=[];if(near.status==="ready")drawPlaces();render()};
+  bindNearby();
+  if(STANDALONE&&mode==="out"&&outSrc==="near"){const rr=$("#reroll");if(rr)rr.onclick=shuffle;setTimeout(autoNear,0);return}
+  bindWhere();const we=$("#where-edit");if(we)we.onclick=()=>{whereEdit=true;render()};
+  const a=picks[0];if(!a||!$("#yes"))return;
+  $("#yes").onclick=()=>{learn(a,"yes");toast("記下了：「"+a.n+"」，下次會更懂你");picks=[];render()};
+  $("#reroll").onclick=shuffle;
+  $("#nope").onclick=()=>{learn(a,"no");toast("好，之後少推這個");picks.shift();if(picks.length<2)draw();render()};
+  document.querySelectorAll("[data-alt]").forEach(b=>b.onclick=()=>{const i=+b.dataset.alt;[picks[0],picks[i]]=[picks[i],picks[0]];render()});
+  const ask=$("#ask");if(ask)ask.onclick=askClaude;
+  const ay=$("#ai-yes");if(ay)ay.onclick=aiYes}
+/* slot-machine flicker through a few names before landing on the new pick */
+let spinning=false;
+function shuffle(){
+  if(spinning)return;
+  const placeMode=STANDALONE&&mode==="out"&&outSrc==="near";
+  if(placeMode)drawPlaces();else draw();
+  const el=$("#hero-name"),p=placeMode?placePool():pool();
+  if(!el||!p.length||matchMedia("(prefers-reduced-motion: reduce)").matches){render();return}
+  spinning=true;el.classList.add("spin");let n=0;
+  const tick=()=>{el.textContent=p[Math.floor(Math.random()*p.length)].n;
+    if(++n<9)setTimeout(tick,50+n*12);else{spinning=false;render()}};
+  tick()}
+function aiYes(){const r=aiRecipe;if(!r)return;const h=Math.max(1,Math.min(5,Math.round(Number(r.health))||3));
+  S.history.push({id:"ai",n:r.name||"自創料理",c:"home",h,mode:"cook",meal,t:Date.now()});commit();toast("記下了！");aiRecipe=null;picks=[];render()}
+let askCtl=null;
+async function askClaude(){
+  const btn=$("#ask"),out=$("#ai-out"),fridge=$("#fridge").value.trim();
+  btn.disabled=true;out.innerHTML=`<p class="sub">Claude 正在想…</p>`;
+  const top=Object.entries(S.cw).sort((x,y)=>y[1]-x[1]).slice(0,3).map(([k])=>CUISINES[k]).filter(Boolean);
+  const g=junkGuard();const kindTxt=KINDS.find(k=>k[0]===kind)[1];
+  const prompt=`你是一位重視健康的家常菜顧問，請用繁體中文（台灣用語）推薦一道適合「${MEALS[meal]}」的家常料理。
+使用者資料：
+- 喜歡：${[...new Set([...S.likes.map(k=>CUISINES[k]),...top])].join("、")||"不限"}
+- 不想吃：${S.dislikes.map(k=>CUISINES[k]).join("、")||"無"}
+- 這餐想吃的型態：${kindTxt}
+- 吃辣程度：${{no:"不吃辣",ok:"微辣可",love:"很愛辣"}[S.spicy]}
+- 飲食限制：${S.avoid.map(a=>a==="葷"?"吃素":"不吃"+a).join("、")||"無"}
+- 目標：${{balance:"均衡飲食",lean:"減脂",muscle:"增肌（高蛋白）"}[S.goal]}
+- 最近是否吃太油：${g.on?"是，請推清淡、多蔬菜的":"否"}
+- 手邊食材：${fridge||"沒特別說，請用超市容易買到的食材"}
+盡量用手邊食材，30 分鐘內做得完。
+只回覆一個 JSON 物件，格式：{"name":"菜名","minutes":20,"kcal":450,"health":4,"why":"一句話說明為什麼適合","ingredients":["食材 份量"],"steps":["步驟"]}。health 為 1（重口味）到 5（清爽）。`;
+  try{askCtl=new AbortController();const r=await sampleFn.json(prompt,{signal:askCtl.signal,cache:false});
+    if(!r||typeof r!=="object"||!Array.isArray(r.steps))throw {code:"invalid_json"};
+    aiRecipe=r;out.innerHTML=aiHtml(r);const ay=$("#ai-yes");if(ay)ay.onclick=aiYes}
+  catch(e){const c=e&&e.code;
+    if(c==="not_granted"||c==="sampling_disabled"||c==="not_declared"||c==="capability_disabled"){sampleFn=null;out.innerHTML=`<p class="sub">這裡無法使用 Claude，先參考上面的食譜吧。</p>`}
+    else if(c==="rate_limited")out.innerHTML=`<p class="sub">問太多次了，稍等一下再試。</p>`;
+    else if(c==="cancelled")out.innerHTML="";
+    else out.innerHTML=`<p class="sub">沒有拿到完整的食譜，再按一次試試。</p>`}
+  finally{btn.disabled=false}}
+
+function historyView(){
+  const h=S.history.slice().reverse().slice(0,40);
+  const cw=Object.entries(S.cw).filter(([k])=>CUISINES[k]).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  const max=Math.max(1,...cw.map(x=>x[1]));
+  const fmt=t=>new Date(t).toLocaleDateString("zh-TW",{month:"numeric",day:"numeric"});
+  const col=x=>({g:"good",m:"mid",j:"junk"})[healthClass(x.h)];
+  return `<header class="top"><h1>吃過的紀錄</h1><span class="sub">共 ${S.history.length} 餐</span></header>
+  ${balanceBar()||`<div class="card"><p class="empty">還沒有紀錄。在「推薦」按下「就吃這個」，這裡就會開始累積。</p></div>`}
+  ${cw.length?`<div class="card"><h3>我學到的口味偏好</h3><div class="bars">${cw.map(([k,v])=>`<div class="bar"><span>${CUISINES[k]}</span><span class="t"><span style="width:${(v/max*100).toFixed(0)}%"></span></span><em>${v.toFixed(2)}</em></div>`).join("")}</div><p class="small" style="margin:0">數字越高，越常推這類料理。1.00 是起始值。</p></div>`:""}
+  ${h.length?`<div class="card"><h3>最近吃了</h3><div class="hist">${h.map(x=>`<div class="it"><span><span class="dot" style="background:var(--${col(x)})"></span>${esc(x.n)} <span class="small">· ${catName(x.c)} · ${MEALS[x.meal]||""}${x.mode==="cook"?" · 自己煮":""}</span></span><time>${fmt(x.t)}</time></div>`).join("")}</div></div>`:""}`}
+
+let resetArmed=false;
+function settingsView(){
+  const tag=(arr,map)=>arr.length?arr.map(k=>`<span class="tag">${map?map[k]:k}</span>`).join(" "):`<span class="small">未設定</span>`;
+  return `<header class="top"><h1>我的喜好</h1></header>
+  <div class="card">
+    <div><h3>喜歡</h3><div class="row" style="margin-top:6px">${tag(S.likes,CUISINES)}</div></div>
+    <div><h3>不想吃</h3><div class="row" style="margin-top:6px">${tag(S.dislikes,CUISINES)}</div></div>
+    <div><h3>飲食限制</h3><div class="row" style="margin-top:6px">${tag(S.avoid.map(a=>a==="葷"?"吃素":"不吃"+a))}</div></div>
+    <div><h3>辣度 / 目標</h3>${{no:"不吃辣",ok:"微辣",love:"愛吃辣"}[S.spicy]}・${{balance:"均衡",lean:"減脂",muscle:"增肌"}[S.goal]}</div>
+    <button class="btn ghost" id="edit">修改喜好</button>
+  </div>
+  <div class="card">
+    <label class="f">常去的地點<input type="text" id="area" value="${esc(S.area)}" placeholder="留空就用手機定位找附近"></label>
+    <p class="small" style="margin:0">${STANDALONE?"定位不到的時候，可以改用這個地點找附近的店。":"「附近哪裡有」會把這個地點帶進 Google 地圖搜尋。"}</p>
+  </div>
+  ${STANDALONE?standaloneSettings():""}
+  <div class="card">
+    <h3>資料</h3>
+    <p class="small" style="margin:0">${dbRef?"喜好存在你的 Claude 帳號裡，只有你看得到，換手機也會跟著走。":"喜好存在這台裝置的瀏覽器裡。"}</p>
+    <p class="small" style="margin:0">目前收錄 ${Object.keys(CUISINES).length} 種類別、${DISHES.length} 道外食、${RECIPES.length} 道內建食譜，加上你自己的 ${MINE.length} 道。</p>
+    <h3 style="margin-top:4px">備份與搬家</h3>
+    <p class="small" style="margin:0">備份檔包含你的食譜、口味喜好和用餐紀錄。claude.ai 版和獨立版可以互相匯入，匯入時會問你要不要合併喜好，重複的食譜會自動略過。</p>
+    <div class="actions">${dlFn||STANDALONE?`<button class="btn ghost" id="s-export">匯出備份</button>`:""}<label class="btn line ${dlFn||STANDALONE?"":"wide"}" style="cursor:pointer">匯入備份<input type="file" id="s-import" accept=".json,application/json" hidden></label></div>
+    <p class="msg" id="s-import-msg"></p>
+    <button class="btn line" id="reset" style="color:var(--junk)">${resetArmed?"確定要清除？再按一次":"清除所有紀錄與喜好"}</button>
+  </div>`}
+function bindSettings(){
+  $("#edit").onclick=()=>{view="onboard";render()};
+  const ar=$("#area");ar.onchange=()=>{S.area=ar.value.trim();commit();toast("地點已更新")};
+  if(STANDALONE)bindStandaloneSettings();
+  const se=$("#s-export");if(se)se.onclick=exportMine;
+  const si=$("#s-import");si.onchange=()=>si.files[0]&&importFile(si.files[0],"#s-import-msg");
+  $("#reset").onclick=()=>{if(!resetArmed){resetArmed=true;render();setTimeout(()=>{if(resetArmed){resetArmed=false;if(view==="settings")render()}},4000);return}
+    resetArmed=false;S=blank();commit();view="pick";picks=[];render()}}
+
+let favArmed=false;
+function standaloneSettings(){
+  const key=LS(GKEY)||"";
+  return `<div class="card">
+    <h3>附近的店：資料來源</h3>
+    <p class="small" style="margin:0">現在用：<b>${key?"Google 地圖（你的金鑰）":"OpenStreetMap（免費，不用金鑰）"}</b>。填入自己的 Google Maps 金鑰，店家會比較齊全，還會有評分、評論數和營業時間。申請步驟在專案資料夾的 SETUP.md。</p>
+    <label class="f">Google Maps API 金鑰<input type="text" id="gkey" autocomplete="off" autocapitalize="off" spellcheck="false" value="${key?"●".repeat(8)+esc(key.slice(-4)):""}" placeholder="AIza…"></label>
+    <div class="actions"><button class="btn ghost" id="gkey-save">儲存金鑰</button><button class="btn line" id="gkey-clear" ${key?"":"disabled"}>改回免費版</button></div>
+    <p class="small" style="margin:0">金鑰只存在這支手機的瀏覽器裡。查過的結果會保留 15 分鐘，同一個地方不會一直重查，可以省 Google 的用量。</p>
+    <div class="step"><span class="q" style="font-family:var(--display)">搜尋範圍</span>${chipGroup("s-radius",[["500","500 公尺"],["1000","1 公里"],["2000","2 公里"]],String(S.radius||1000),false)}</div>
+  </div>
+  <div class="card">
+    <h3>Google 地圖收藏的店</h3>
+    <p class="small" style="margin:0">目前匯入 ${FAVS.length} 家。收藏過的店在附近時會優先推薦。到 takeout.google.com 只勾選「地圖（您的地點）」或「已儲存」，下載後選裡面的「已儲存的地點.json」或清單的 .csv 檔。</p>
+    <label class="f">選擇檔案<input type="file" id="fav-file" accept=".json,.geojson,.csv,application/json,text/csv"></label>
+    <p class="msg" id="fav-msg"></p>
+    ${FAVS.length?`<button class="btn line danger" id="fav-clear">${favArmed?"確定清除收藏？再按一次":"清除匯入的收藏"}</button>`:""}
+  </div>`}
+function bindStandaloneSettings(){
+  $("#gkey-save").onclick=()=>{const v=$("#gkey").value.trim();
+    if(v.startsWith("●")){toast("金鑰沒有變更");return}
+    if(!/^[A-Za-z0-9_-]{30,60}$/.test(v)){toast("這看起來不像 Google 金鑰，通常是 AIza 開頭的一長串");return}
+    LS(GKEY,v);LS(NEARKEY,null);gmPromise=null;near={...near,status:"idle",places:[]};placePicks=[];toast("金鑰存好了，回「推薦」找附近的店試試");render()};
+  $("#gkey-clear").onclick=()=>{LS(GKEY,null);LS(NEARKEY,null);near={...near,status:"idle",places:[]};placePicks=[];toast("改用免費的 OpenStreetMap");render()};
+  const rg=document.querySelector('[data-group="s-radius"]');
+  rg.onclick=e=>{const b=e.target.closest("button");if(!b)return;S.radius=+b.dataset.v;commit();rg.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));near={...near,status:"idle"}};
+  const ff=$("#fav-file");ff.onchange=async()=>{const f=ff.files[0];if(!f)return;const m=$("#fav-msg");m.textContent="讀取中…";
+    try{const r=await importFavs(f);m.textContent=r.total?`讀到 ${r.total} 個地點，新增 ${r.added} 個。`:"檔案裡沒找到地點，確認是不是 Google 匯出的收藏檔。";if(r.added)setTimeout(render,1200)}
+    catch(e){m.textContent="讀不懂這個檔案，請選 Google 匯出的 .json 或 .csv。"}};
+  const fc=$("#fav-clear");if(fc)fc.onclick=()=>{if(!favArmed){favArmed=true;render();setTimeout(()=>{if(favArmed){favArmed=false;if(view==="settings")render()}},4000);return}
+    favArmed=false;FAVS=[];LS(FAVKEY,null);toast("收藏清掉了");render()}}
+
+/* ---------- 我的食譜：使用者自己加的食譜，存在個人私有資料裡 ---------- */
+const MINE_KEY="whatToEat.mine";
+let MINE=[],mineCol=null,mineSynced=false;
+const FORMS=["飯","麵","湯","餅","其他"],TAGS=["辣","牛","豬","海鮮","素"];
+function lines(v){
+  const arr=Array.isArray(v)?v.map(String):typeof v==="string"?v.split(/\n+/):[];
+  return arr.map(s=>s.replace(/^\s*(\d+\s*[.、)）]|[-*•・])\s*/,"").trim().slice(0,200)).filter(Boolean).slice(0,40)}
+function normRecipe(x){
+  if(!x||typeof x!=="object")return null;
+  const n=String(x.n||x.name||"").trim().slice(0,40);if(!n)return null;
+  const c=CUISINES[x.c]?x.c:CUISINES[x.category]?x.category:"tw_rice";
+  const mealsIn=Array.isArray(x.meals)?x.meals.join(""):String(x.m||x.meals||"ld");
+  const f0=x.f||x.form;
+  const tagsIn=Array.isArray(x.t)?x.t:Array.isArray(x.tags)?x.tags:[];
+  const rawId=String(x.id||"");
+  const r={
+    id:/^(my_|ic)[\w-]{1,60}$/.test(rawId)?rawId:"my_"+(/^[\w-]{1,40}$/.test(rawId)?rawId:Date.now().toString(36)+Math.random().toString(36).slice(2,7)),
+    n,c,m:[...MEAL_KEYS].filter(k=>mealsIn.includes(k)).join("")||"ld",
+    f:FORMS.includes(f0)?f0:"其他",t:[...new Set(tagsIn.filter(v=>TAGS.includes(v)))],
+    h:Math.max(1,Math.min(5,Math.round(+(x.h??x.health))||3)),
+    min:Math.round(+(x.min??x.minutes))||null,kcal:Math.round(+x.kcal)||null,
+    ing:lines(x.ing??x.ingredients),st:lines(x.st??x.steps),mine:true,createdAt:+x.createdAt||Date.now()};
+  if(typeof x.url==="string"&&/^https:\/\/[^\s"'<>]+$/.test(x.url))r.url=x.url.slice(0,500);
+  return r}
+/* duplicate check against the whole library (built-in + mine): same link, same core name, or nearly the same name */
+const FILLER=/簡易|簡單|家常|快速|懶人|超級?|好吃|美味|自製|手作|電鍋|電子鍋|氣炸鍋?|平底鍋|一鍋到底|版本?|做法|食譜|料理|的|零失敗/g;
+const coreName=n=>String(n).split(/[＋+]/)[0].toLowerCase().replace(/[（(][^）)]*[）)]/g,"").replace(FILLER,"").replace(/[\s\p{P}\p{S}]/gu,"");
+function bigrams(s){const a=[];for(let i=0;i<s.length-1;i++)a.push(s.slice(i,i+2));return a}
+function similar(a,b){if(a===b)return true;if(a.length<3||b.length<3)return false;
+  const x=bigrams(a),y=bigrams(b);let hit=0;const pool=[...y];for(const g of x){const i=pool.indexOf(g);if(i>=0){hit++;pool.splice(i,1)}}
+  if(2*hit/(x.length+y.length)>=0.85)return true;
+  if(Math.min(a.length,b.length)<5)return false;   // longer names: same characters in a different order (奶油蒜香蝦 / 蒜香奶油蝦)
+  const ca=[...a],cb=[...b];let same=0;for(const ch of ca){const i=cb.indexOf(ch);if(i>=0){same++;cb.splice(i,1)}}
+  return 2*same/(a.length+b.length)>=0.9}
+function dupOf(r,ignoreId,extra=[]){
+  const core=coreName(r.n);
+  return RECIPES.concat(MINE,extra).find(x=>x.id!==ignoreId&&((r.url&&x.url===r.url)||(core&&similar(core,coreName(x.n)))))}
+function saveMineLocal(){try{localStorage.setItem(MINE_KEY,JSON.stringify(MINE))}catch(e){}}
+try{const r=localStorage.getItem(MINE_KEY);if(r)MINE=(JSON.parse(r)||[]).map(normRecipe).filter(Boolean)}catch(e){}
+function subscribeMine(){
+  mineCol.onSnapshot(snap=>{
+    const remote=snap.docs.map(d=>normRecipe(d.data())).filter(Boolean);
+    if(snap.metadata.fromCache&&!remote.length)return;
+    if(!mineSynced&&!snap.metadata.fromCache){
+      mineSynced=true;const ids=new Set(remote.map(r=>r.id));
+      const localOnly=MINE.filter(r=>!ids.has(r.id));  // added on this device before the account copy loaded
+      MINE=remote.concat(localOnly);saveMineLocal();if(localOnly.length)writeMine(localOnly);
+    }else{MINE=remote;saveMineLocal()}
+    if(view==="recipes"||(view==="pick"&&mode==="cook"&&!spinning))render();
+  },()=>{mineCol=null});
+}
+async function writeMine(list){
+  if(!mineCol)return true;
+  for(const r of list){
+    try{await mineCol.doc(r.id).set(JSON.parse(JSON.stringify(r)))}
+    catch(e){if(e&&e.code==="quota_exceeded"){toast("食譜存太多了，先刪掉一些再加");return false}}}
+  return true}
+/* adding recipes teaches the app: category, dish type and tags all get a nudge.
+   Per call each category / type / tag counts at most 4 times, so one big import can't swamp what was learned. */
+function learnFromRecipes(list,dir=1){
+  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),cnt={c:{},f:{},t:{}};
+  for(const r of list){cnt.c[r.c]=(cnt.c[r.c]||0)+1;cnt.f[r.f]=(cnt.f[r.f]||0)+1;for(const t of r.t)cnt.t[t]=(cnt.t[t]||0)+1}
+  const k=(n,step)=>Math.pow(step,dir*Math.min(n,4));
+  for(const[c,n]of Object.entries(cnt.c))S.cw[c]=clamp((S.cw[c]||1)*k(n,1.08),.3,3);
+  for(const[f,n]of Object.entries(cnt.f))S.fw[f]=clamp((S.fw[f]||1)*k(n,1.04),.5,2);
+  for(const[t,n]of Object.entries(cnt.t))S.tw[t]=clamp((S.tw[t]||1)*k(n,1.04),.5,2);
+  commit()}
+async function addMine(list){
+  const fresh=list.filter(r=>!MINE.some(x=>x.id===r.id));
+  for(const r of list){const i=MINE.findIndex(x=>x.id===r.id);i>=0?MINE[i]=r:MINE.push(r)}
+  saveMineLocal();if(fresh.length)learnFromRecipes(fresh,1);
+  return writeMine(list)}
+async function removeMine(id){
+  const r=MINE.find(x=>x.id===id);if(!r)return;
+  MINE=MINE.filter(x=>x.id!==id);saveMineLocal();learnFromRecipes([r],-1);
+  if(mineCol){try{await mineCol.doc(id).delete()}catch(e){}}}
+
+let dlFn=null;
+(async()=>{try{dlFn=await claude.use("downloads");if(dlFn&&view==="recipes")render()}catch(e){}})();
+/* backup file = my recipes + taste preferences + meal history; the same file imports into either version */
+const PREF_KEYS=["likes","dislikes","spicy","avoid","goal","area","radius","cw","dw","tw","fw","pw"];
+async function exportMine(ev){
+  const btn=ev&&ev.currentTarget;if(btn)btn.disabled=true;
+  const d=new Date(),stamp=d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");
+  const recipes=MINE.map(({mine,...r})=>({name:r.n,category:r.c,categoryName:CUISINES[r.c],meals:[...r.m],form:r.f,tags:r.t,health:r.h,
+    minutes:r.min,kcal:r.kcal,ingredients:r.ing,steps:r.st,...(r.url?{url:r.url}:{}),id:r.id,createdAt:r.createdAt}));
+  const prefs={};for(const k of PREF_KEYS)prefs[k]=S[k];
+  const data=JSON.stringify({app:"今天吃什麼",version:2,exportedAt:d.toISOString(),count:recipes.length,recipes,prefs,history:S.history},null,2);
+  const name=`今天吃什麼備份-${stamp}.json`,done=`匯出了 ${recipes.length} 道食譜、口味喜好和 ${S.history.length} 筆紀錄`;
+  if(!dlFn){  // standalone web app: a normal browser download works here
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));
+    a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);toast(done);if(btn)btn.disabled=false;return}
+  try{await dlFn.save({filename:name,data});toast(done)}
+  catch(e){const c=e&&e.code;
+    if(c==="declined")toast("沒有存檔");else if(c==="rate_limited")toast("已經有一個存檔視窗開著了");
+    else{dlFn=null;toast("這裡沒辦法存檔，換到瀏覽器或 Claude App 試試");render()}}
+  finally{if(btn)btn.disabled=false}}
+/* merge imported preferences into the current ones (or take them as-is on a fresh start) */
+function cleanPrefs(p,hist){
+  const cats=a=>Array.isArray(a)?[...new Set(a.filter(k=>CUISINES[k]))]:[];
+  const wts=(o,lo,hi)=>{const r={};if(o&&typeof o==="object")for(const[k,v]of Object.entries(o))if(k.length<=120&&isFinite(+v))r[k]=Math.min(hi,Math.max(lo,+v));return r};
+  const cwRaw=wts(p.cw,.3,3),cw={};for(const[k,v]of Object.entries(cwRaw))if(CUISINES[k])cw[k]=v;
+  const fw={};for(const[k,v]of Object.entries(wts(p.fw,.5,2)))if(FORMS.includes(k))fw[k]=v;
+  const tw={};for(const[k,v]of Object.entries(wts(p.tw,.5,2)))if(TAGS.includes(k))tw[k]=v;
+  const h=(Array.isArray(hist)?hist:[]).filter(x=>x&&typeof x==="object"&&x.n&&isFinite(+x.t)).map(x=>({id:String(x.id||"").slice(0,80),n:String(x.n).slice(0,40),c:String(x.c||"").slice(0,20),
+    h:Math.max(1,Math.min(5,Math.round(+x.h)||3)),mode:x.mode==="cook"?"cook":"out",meal:MEALS[x.meal]?x.meal:"l",t:+x.t}));
+  return {likes:cats(p.likes),dislikes:cats(p.dislikes),spicy:["no","ok","love"].includes(p.spicy)?p.spicy:null,
+    avoid:Array.isArray(p.avoid)?p.avoid.filter(v=>["牛","豬","海鮮","葷"].includes(v)):[],goal:["balance","lean","muscle"].includes(p.goal)?p.goal:null,
+    area:typeof p.area==="string"?p.area.slice(0,60):"",radius:[500,1000,2000].includes(+p.radius)?+p.radius:null,
+    cw,dw:wts(p.dw,.1,3),tw,fw,pw:wts(p.pw,.1,3),history:h}}
+function applyPrefs(p,fresh){
+  const mergeW=(a,b)=>{const r={...a};for(const[k,v]of Object.entries(b))r[k]=k in a?Math.sqrt(a[k]*v):v;return r};
+  const seen=new Set(S.history.map(x=>x.id+"@"+x.t));
+  const history=S.history.concat(p.history.filter(x=>!seen.has(x.id+"@"+x.t))).sort((a,b)=>a.t-b.t).slice(-300);
+  if(fresh){Object.assign(S,{likes:p.likes,dislikes:p.dislikes,spicy:p.spicy||"ok",avoid:p.avoid,goal:p.goal||"balance",area:p.area||S.area,radius:p.radius||1000,
+    cw:p.cw,dw:p.dw,tw:p.tw,fw:p.fw,pw:p.pw,history,onboarded:true})}
+  else{
+    const dislikes=[...new Set([...S.dislikes,...p.dislikes])].filter(k=>!S.likes.includes(k));
+    Object.assign(S,{likes:[...new Set([...S.likes,...p.likes])].filter(k=>!dislikes.includes(k)),dislikes,
+      avoid:[...new Set([...S.avoid,...p.avoid])],area:S.area||p.area,
+      cw:mergeW(S.cw,p.cw),dw:mergeW(S.dw,p.dw),tw:mergeW(S.tw,p.tw),fw:mergeW(S.fw,p.fw),pw:mergeW(S.pw||{},p.pw),history})}
+  commit()}
+let addMode="manual",draft=null,delArmed=null,openId=null;
+const emptyDraft=()=>({n:"",c:"tw_rice",m:"ld",f:"其他",t:[],h:3,min:"",ing:"",st:"",url:""});
+function recipesView(){
+  const list=MINE.slice().sort((a,b)=>b.createdAt-a.createdAt);
+  return `<header class="top"><div class="hello"><small>自己的口袋名單</small><h1>我的食譜</h1></div><span class="date">${list.length} 道</span></header>
+  <div class="actions"><button class="btn primary ${dlFn||STANDALONE?"":"wide"}" id="add-new">＋ 新增食譜</button>${dlFn||STANDALONE?`<button class="btn ghost" id="export">匯出備份</button>`:""}</div>
+  ${list.length?`<div class="rlist">${list.map(r=>`<details class="card ritem" data-id="${esc(r.id)}"${openId===r.id?" open":""}>
+    <summary><span class="mini" aria-hidden="true">${icon(r)}</span><span style="display:flex;flex-direction:column;gap:4px;min-width:0"><b>${esc(r.n)}</b>
+    <span class="meta"><span class="tag">${catName(r.c)}</span>${meter(r.h)}${r.min?`<span>${r.min} 分鐘</span>`:""}</span></span></summary>
+    <div class="body">
+      ${r.t.length?`<div class="row">${r.t.map(t=>`<span class="tag">${t}</span>`).join("")}</div>`:""}
+      <span class="small">適合：${[...r.m].map(k=>MEALS[k]).join("、")}・${r.f}</span>
+      ${r.ing.length?`<div><h3>食材</h3><ul>${r.ing.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`:""}
+      ${r.st.length?`<div><h3>步驟</h3><ol>${r.st.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></div>`:""}
+      ${r.url?`<a class="btn ghost" href="${esc(r.url)}" target="_blank" rel="noopener">看原始食譜</a>`:""}
+      <div class="actions"><button class="btn line" data-edit="${esc(r.id)}">編輯</button><button class="btn line danger" data-del="${esc(r.id)}">${delArmed===r.id?"確定刪除？":"刪除"}</button></div>
+    </div></details>`).join("")}</div>`
+  :`<div class="card"><p class="empty">還沒有自己的食譜。<br>可以手動輸入、貼上網路上看到的食譜自動整理，或匯入食譜檔案。</p></div>`}
+  <p class="small" style="margin:0">${mineCol?"食譜存在你的 Claude 帳號裡，只有你看得到，換手機也會跟著走。":"食譜存在這台裝置的瀏覽器裡。"}每加一道食譜，推薦也會更懂你的口味。</p>`}
+function bindRecipes(){
+  $("#add-new").onclick=()=>{draft=emptyDraft();addMode="manual";view="add";render()};
+  const ex=$("#export");if(ex)ex.onclick=exportMine;
+  document.querySelectorAll(".ritem").forEach(d=>d.addEventListener("toggle",()=>{if(d.open)openId=d.dataset.id;else if(openId===d.dataset.id)openId=null}));
+  document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{const r=MINE.find(x=>x.id===b.dataset.edit);if(!r)return;
+    draft={...r,min:r.min||"",ing:r.ing.join("\n"),st:r.st.join("\n"),url:r.url||""};addMode="manual";view="add";render()});
+  document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{const id=b.dataset.del;
+    if(delArmed!==id){delArmed=id;render();setTimeout(()=>{if(delArmed===id){delArmed=null;if(view==="recipes")render()}},4000);return}
+    delArmed=null;await removeMine(id);toast("刪掉了");render()})}
+
+function addView(){
+  const d=draft||(draft=emptyDraft());const editing=MINE.some(x=>x.id===d.id);
+  const modes=[["manual","手動輸入"],["paste","貼上整理"],["file","匯入檔案"]];
+  const catOpts=GROUPS.map(([g,items])=>`<optgroup label="${g}">${Object.entries(items).map(([k,l])=>`<option value="${k}"${d.c===k?" selected":""}>${l}</option>`).join("")}</optgroup>`).join("");
+  const top=`<header class="top"><div class="hello"><small>${editing?"修改一下":"收進口袋"}</small><h1>${editing?"編輯食譜":"新增食譜"}</h1></div></header>
+  ${editing?"":`<div class="seg" id="addmode" style="grid-template-columns:repeat(${modes.length},1fr)">${modes.map(([k,l])=>`<button data-m="${k}" aria-pressed="${addMode===k}">${l}</button>`).join("")}</div>`}`;
+  if(addMode==="paste")return top+`<div class="card">
+    <label class="f">把食譜內容貼在這裡<span class="sub">網路上看到的、朋友傳的、自己記的都可以。會整理成菜名、食材、步驟，並猜分類和清爽度，存之前你可以再改。第一行放菜名，有「食材」「步驟」這類標題或 1. 2. 3. 編號會整理得最準。</span>
+    <textarea id="paste" style="min-height:180px" placeholder="例：&#10;三杯雞&#10;食材：雞腿 2 支、九層塔一把、薑片、蒜頭&#10;步驟：&#10;1. 麻油爆香薑片…"></textarea></label>
+    <button class="btn primary" id="parse-local">自動整理</button>
+    ${sampleFn?`<button class="btn line" id="parse">格式很亂？讓 Claude 整理</button>`:""}<p class="msg" id="parse-msg"></p></div>
+    <button class="btn line" id="add-cancel">取消</button>`;
+  if(addMode==="file")return top+`<div class="card">
+    <label class="f">選一個食譜檔（.json）<input type="file" id="file" accept=".json,application/json"></label>
+    <p class="small" style="margin:0">可以匯入之前從「匯出成檔案」存下來的備份，或一個食譜陣列，每道至少要有 name（菜名），其他欄位如 ingredients、steps、minutes、url 有就會一起帶進來。一次最多 500 道。匯入前會先比對整個食譜庫（內建＋你的），已經有的就不會重複加入。</p>
+    <p class="msg" id="file-msg"></p></div>
+    <button class="btn line" id="add-cancel">取消</button>`;
+  return top+`<div class="card">
+    <label class="f">菜名<input type="text" id="f-n" value="${esc(d.n)}" placeholder="例：三杯雞" maxlength="40"></label>
+    <div class="two"><label class="f">類別<select id="f-c">${catOpts}</select></label>
+    <label class="f">大約幾分鐘<input type="number" id="f-min" inputmode="numeric" min="1" max="600" value="${esc(d.min)}" placeholder="30"></label></div>
+    <div class="step"><span class="q" style="font-family:var(--display)">適合哪一餐</span>${chipGroup("fm",Object.entries(MEALS),[...d.m],true)}</div>
+    <div class="step"><span class="q" style="font-family:var(--display)">型態</span>${chipGroup("ff",FORMS.map(x=>[x,x==="餅"?"麵包餅類":x==="湯"?"湯・鍋":x]),d.f,false)}</div>
+    <div class="step"><span class="q" style="font-family:var(--display)">清爽度</span>${chipGroup("fh",[[1,"1 很重口味"],[2,"2"],[3,"3 普通"],[4,"4"],[5,"5 很清爽"]].map(([v,l])=>[String(v),l]),String(d.h),false)}</div>
+    <div class="step"><span class="q" style="font-family:var(--display)">標籤</span>${chipGroup("ft",TAGS.map(x=>[x,x==="素"?"素食":x]),d.t,true)}</div>
+    <label class="f">食材（一行一項）<textarea id="f-ing" placeholder="雞腿 2 支&#10;九層塔 一把">${esc(d.ing)}</textarea></label>
+    <label class="f">步驟（一行一步）<textarea id="f-st" placeholder="麻油爆香薑片&#10;下雞腿煎到金黃">${esc(d.st)}</textarea></label>
+    <label class="f">原始網址（選填）<input type="url" id="f-url" value="${esc(d.url)}" placeholder="https://…"></label>
+    <p class="msg" id="save-msg"></p>
+  </div>
+  <button class="btn primary" id="save">${editing?"儲存修改":"存進我的食譜"}</button>
+  <button class="btn line" id="add-cancel">取消</button>`}
+function readForm(){const d=draft;if(!$("#f-n"))return d;
+  d.n=$("#f-n").value;d.c=$("#f-c").value;d.min=$("#f-min").value;d.ing=$("#f-ing").value;d.st=$("#f-st").value;d.url=$("#f-url").value.trim();return d}
+function bindAdd(){
+  $("#add-cancel").onclick=()=>{draft=null;view="recipes";render()};
+  const am=$("#addmode");if(am)am.onclick=e=>{const b=e.target.closest("button");if(!b)return;readForm();addMode=b.dataset.m;render()};
+  document.querySelectorAll('[data-group^="f"]').forEach(g=>g.addEventListener("click",e=>{
+    const b=e.target.closest("button");if(!b)return;const k=g.dataset.group,v=b.dataset.v;
+    if(k==="fm"||k==="ft"){const cur=k==="fm"?[...draft.m]:draft.t;const i=cur.indexOf(v);i>=0?cur.splice(i,1):cur.push(v);
+      if(k==="fm")draft.m=[...MEAL_KEYS].filter(x=>cur.includes(x)).join("");b.setAttribute("aria-pressed",i<0)}
+    else{if(k==="ff")draft.f=v;else draft.h=+v;g.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b))}}));
+  const sv=$("#save");if(sv)sv.onclick=async()=>{const d=readForm();
+    if(!d.n.trim()){$("#save-msg").textContent="先幫這道菜取個名字吧。";$("#f-n").focus();return}
+    if(d.url&&!/^https:\/\//.test(d.url)){$("#save-msg").textContent="網址要用 https:// 開頭，或是留空。";return}
+    if(!d.m){$("#save-msg").textContent="至少選一個適合的時段。";return}
+    const r=normRecipe({...d,createdAt:d.createdAt});
+    const dup=dupOf(r,r.id);
+    if(dup){$("#save-msg").textContent=`食譜庫裡已經有「${dup.n}」了${dup.mine?"（在你的食譜裡）":"（內建食譜）"}，就不重複加入囉。想換做法的話，可以改個菜名再存。`;return}
+    sv.disabled=true;
+    const ok=await addMine([r]);sv.disabled=false;if(!ok)return;
+    toast("存好了：「"+r.n+"」");draft=null;openId=r.id;view="recipes";render()};
+  const ps=$("#parse");if(ps)ps.onclick=parsePaste;
+  const pl=$("#parse-local");if(pl)pl.onclick=parseLocal;
+  const fi=$("#file");if(fi)fi.onchange=()=>fi.files[0]&&importFile(fi.files[0])}
+async function parsePaste(){
+  const txt=$("#paste").value.trim(),msg=$("#parse-msg"),btn=$("#parse");
+  if(txt.length<6){msg.textContent="先貼上食譜內容喔。";return}
+  btn.disabled=true;msg.textContent="Claude 正在整理…";
+  const cats=Object.entries(CUISINES).map(([k,l])=>k+"="+l).join("、");
+  const prompt=`把下面這段食譜整理成 JSON，用繁體中文（台灣用語）。
+規則：
+- category 只能從這些 key 選一個最接近的：${cats}
+- meals 是陣列，從 "b"(早餐) "l"(午餐) "s"(下午點心) "d"(晚餐) "n"(宵夜) 選適合的
+- form 從 "飯" "麵" "湯" "餅" "其他" 選一個（湯和鍋物都算 "湯"，麵包、餅、三明治算 "餅"）
+- tags 是陣列，從 "辣" "牛" "豬" "海鮮" "素" 選符合的（"素" 代表完全不含肉和海鮮）
+- health 是 1 到 5 的整數，1 很油膩重口味，5 很清爽
+- ingredients 每項是「食材 份量」，steps 每項是一個步驟，精簡改寫成短句
+- 內容裡有網址就放進 url，沒有就省略
+只回覆一個 JSON 物件：{"name":"","category":"","meals":["l","d"],"form":"","tags":[],"health":3,"minutes":30,"kcal":null,"ingredients":[],"steps":[],"url":""}
+
+食譜內容：
+${txt.slice(0,12000)}`;
+  try{const j=await sampleFn.json(prompt,{cache:false});const r=normRecipe(j);
+    if(!r)throw {code:"invalid_json"};
+    draft={...emptyDraft(),...r,id:undefined,min:r.min||"",ing:r.ing.join("\n"),st:r.st.join("\n"),url:r.url||""};
+    addMode="manual";render();const dup=dupOf(r);
+    $("#save-msg").textContent=dup?`整理好了，不過食譜庫裡好像已經有「${dup.n}」，確認一下是不是同一道。`:"整理好了，確認一下再存。"}
+  catch(e){const c=e&&e.code;btn.disabled=false;
+    msg.textContent=c==="not_granted"||c==="sampling_disabled"?"這裡無法使用 Claude，改用手動輸入吧。":c==="rate_limited"?"問太多次了，稍等一下再試。":"沒整理成功，再按一次試試，或改用手動輸入。"}}
+/* ---------- 不用 AI 的整理：靠標題、編號和關鍵字把貼上的文字拆成菜名／食材／步驟，再猜分類和標籤 ---------- */
+const ING_HEAD=/^(食材|材料|備料|用料|主料|副料|配料|調味料?|醬汁|醬料|醃料|淋醬|沾醬|ingredients?)/i;
+const STEP_HEAD=/^(步驟|作法|做法|料理方式|烹調方式|製作方法|製作步驟|料理步驟|how to|directions?|method|steps?)/i;
+const SKIP_HEAD=/^(小撇步|小技巧|小叮嚀|tips?|備註|心得|注意事項|營養|份量|分量|nutrition|note)/i;
+const QTY=/\d|[一二三四五六七八九十兩半幾]\s*(克|公克|g|kg|毫升|ml|cc|大匙|小匙|茶匙|湯匙|匙|杯|顆|個|支|隻|片|塊|根|把|條|碗|斤|台斤|包|罐|瓣|朵|株|粒|盒|張)|少許|適量|酌量|些許/i;
+const VERB=/切|炒|煮|煎|炸|烤|蒸|燉|滷|拌|攪|加入|放入|倒入|下鍋|熱鍋|爆香|醃|燙|汆|悶|燜|撈|盛|撒|淋|翻|轉|關火|起鍋|預熱|攪拌|混合|浸泡|泡|洗|瀝|揉|捏|包|鋪|塗|刷|擺|靜置|冷藏|冰/;
+const MEAT_RX=/肉|雞|鴨|鵝|豬|牛(?!奶|蒡|油果|肝菌)|羊(?!奶)|排骨|培根|火腿|香腸|臘|貢丸|魚(?!露)|蝦|蟹|蛤|蜊|蚵|牡蠣|花枝|透抽|魷|章魚|干貝|淡菜|鮭|鮪|鯛|鱸|海鮮|小卷|柴魚|高湯塊/;
+const FORM_KW=[["麵",/麵|麵線|米粉|冬粉|粄條|河粉|烏龍|拉麵|義大利麵|pasta|spaghetti/i],["飯",/飯|丼|粥|燉飯|壽司|飯糰|risotto/i],
+  ["湯",/湯|鍋|羹|煲|雞湯|soup/i],["餅",/餅|吐司|麵包|三明治|漢堡|披薩|貝果|捲|饅頭|包子|鬆餅|pizza|toast|sandwich|burger/i]];
+const DISH_CATS=[["sweet",/甜湯|甜點|蛋糕|布丁|餅乾|奶酪|果凍|豆花|湯圓|紅豆湯|綠豆湯|司康|塔$|派$|慕斯|dessert|cake|cookie/i],
+  ["tw_bfast",/蛋餅|蘿蔔糕|飯糰|豆漿|饅頭|燕麥/],["congee",/粥|雞湯|排骨湯|蛋花湯|味噌湯|湯$/],["hotpot",/火鍋|鍋物|壽喜燒|薑母鴨|麻油雞|燒酒雞|羊肉爐/],
+  ["italian",/義大利麵|燉飯|焗烤|披薩|千層麵|pasta|risotto|lasagna/i],["healthy",/沙拉|舒肥|水煮雞|雞胸|餐盒|salad|poke/i],
+  ["fried",/炸|酥炸|鹽酥|雞排|天婦羅/],["kr",/泡菜|韓式|部隊鍋|辣炒年糕|拌飯|海苔飯捲|韓/],["jp_don",/丼|親子|照燒|味噌|日式|咖哩/],
+  ["thai",/打拋|綠咖哩|紅咖哩|泰式|冬蔭|椒麻/],["sichuan",/麻婆|宮保|麻辣|水煮魚|口水雞|回鍋|魚香|川/],["canton",/港式|叉燒|蒸排骨|蠔油|煲仔/],
+  ["dumpling",/餃|餛飩|包子|鍋貼|燒賣/],["noodle",/麵|米粉|冬粉|粄條|麵線/]];
+function cutHead(s,rx){const m=s.match(rx);if(!m)return null;return s.slice(m[0].length).replace(/^[\s\]】）)：:｜|\-—~～#*]*/,"").replace(/^[（(][^）)]*[）)]\s*[：:]?/,"").trim()}
+function splitItems(s){  // "雞腿 2 支、九層塔一把，薑片" → three items; keep "1.5 大匙"
+  return s.split(/[、，,；;]|\s{2,}|\t/).map(x=>x.trim()).filter(Boolean)}
+function splitSteps(s){
+  const parts=s.split(/\s*(?:^|(?<=[。！!；;\s]))(?:第?\s*\d{1,2}\s*(?:步|[.、)）:：](?!\d))|[①-⑳]|step\s*\d+\s*[:：.]?)\s*/i).map(x=>x.trim()).filter(Boolean);
+  if(parts.length>1)return parts;
+  return s.length>60?s.split(/(?<=[。！!])/).map(x=>x.trim()).filter(x=>x.length>1):[s]}
+function localParse(txt){
+  txt=txt.replace(/\r/g,"").replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/　/g," ");
+  const url=(txt.match(/https:\/\/[^\s"'<>）)]+/)||[])[0]||"";
+  const raw=txt.split("\n").map(s=>s.replace(/https?:\/\/\S+/g,"").replace(/^[\s#*>■●◆◇□▪▶►★☆✔✅🔸🔹•・\-—=]+/u,"").replace(/[\s=—-]+$/,"").trim());
+  let name="",sec="",ing=[],st=[],loose=[];
+  for(const line of raw){
+    if(!line)continue;
+    const bare=line.replace(/^[【\[〔「『(（]\s*/,"");
+    let rest;
+    if((rest=cutHead(bare,ING_HEAD))!==null){sec="ing";if(rest)ing.push(...splitItems(rest));continue}
+    if((rest=cutHead(bare,STEP_HEAD))!==null){sec="st";if(rest)st.push(...splitSteps(rest));continue}
+    if(cutHead(bare,SKIP_HEAD)!==null){sec="skip";continue}
+    if(!name&&!sec&&!/^\d/.test(line)){
+      const br=line.match(/^[【\[〔「『]([^】\]〕」』]{1,30})[】\]〕」』]/);
+      if(br||line.length<=40){name=br?br[1]:line;continue}}
+    if(/^(約|共|總共|大約|時間|需時|熱量)?[^\d]{0,6}\d+(\.\d+)?\s*(分鐘|分|小時|大卡|kcal).{0,6}$/i.test(line))continue;  // a line that is only the time or calories
+    if(sec==="ing")ing.push(...splitItems(line));
+    else if(sec==="st")st.push(...splitSteps(line));
+    else if(sec!=="skip")loose.push(line)}
+  // no headings: numbered or verb-heavy lines are steps, short lines with amounts are ingredients
+  for(const line of loose){
+    const numbered=/^(第?\s*\d{1,2}\s*(步|[.、)）](?!\d))|[①-⑳]|step\s*\d)/i.test(line);
+    if(numbered||(VERB.test(line)&&(line.length>14||!QTY.test(line))))st.push(...splitSteps(line));
+    else if(QTY.test(line)||/[、，,]/.test(line)||line.length<=12)ing.push(...splitItems(line))}
+  name=name.replace(/^[【\[〔「『]|[】\]〕」』]$/g,"").replace(/[（(][^）)]*[）)]/g,"").replace(/\s+(熱量|約|份量|\d).*$/,"").replace(/(的)?(食譜|做法|作法|料理)$/,"").replace(/[｜|].*$/,"").trim()||"我的料理";
+  ing=ing.map(x=>x.replace(/^[\s\-*•・]+/,"")).filter(x=>x&&x.length<=40);
+  // time and calories
+  let min=null;
+  const tm=txt.match(/(?:時間|需時|耗時|約|共|總共|大概)[^\d\n]{0,8}(\d+(?:\.\d+)?)\s*(小時|hr|h\b|分鐘|分|min)/i);
+  if(tm){min=Math.round(+tm[1]*(/小時|hr|h/i.test(tm[2])?60:1));if(!(min>0&&min<=600))min=null}
+  const kc=txt.match(/(\d{2,4})\s*(kcal|大卡|千卡|卡路里)/i),kcal=kc?+kc[1]:null;
+  // a dish we already know (built-in list) tells us its category, type and 清爽度
+  const core=coreName(name),all=ing.join(" "),hay=name+" "+all;
+  const known=core.length>=2?RECIPES.concat(DISHES).find(x=>{const k=coreName(x.n);return k.length>=2&&(k===core||core.includes(k)||similar(core,k))}):null;
+  let c=known?known.c:(DISH_CATS.find(([,rx])=>rx.test(name))||NAME_CATS.find(([,rx])=>rx.test(name))||DISH_CATS.find(([,rx])=>rx.test(all))||["tw_rice"])[0];
+  if(!CUISINES[c])c="tw_rice";
+  // type: the keyword nearest the end of the name wins (番茄蛋花湯 → 湯, 鍋燒意麵 → 麵)
+  let f=known&&known.f||"",best=-1;
+  if(!f){for(const[k,rx]of FORM_KW){const g=new RegExp(rx.source,"gi");let m;while((m=g.exec(name)))if(m.index+m[0].length>best){best=m.index+m[0].length;f=k}}}
+  f=f||(["noodle","jp_noodle","hotpot","congee","jp_don"].includes(c)?CAT_FORM[c]:"")||"其他";
+  const t=[];
+  if(/辣|花椒|剁椒|朝天椒|麻婆|宮保|泡菜|韓式辣醬|是拉差/.test(hay))t.push("辣");
+  if(/牛(?!奶|蒡|油果|肝菌)/.test(hay))t.push("牛");
+  if(/豬|排骨|五花|梅花肉|里肌|培根|火腿|香腸|絞肉|肉燥|叉燒|豬油|貢丸/.test(hay))t.push("豬");
+  if(/魚(?!露)|蝦|蟹|蛤|蜊|蚵|牡蠣|花枝|透抽|魷|章魚|干貝|淡菜|鮭|鮪|鯛|鱸|海鮮|小卷/.test(hay))t.push("海鮮");
+  if(!MEAT_RX.test(hay.replace(/素肉|素火腿|素雞|杏鮑菇|果肉/g,"")))t.push("素");
+  let h=known?known.h:(CAT_H[c]||3);
+  if(!known){
+    if(/炸|酥|奶油|起司|乳酪|培根|五花|焗烤|鮮奶油|肥/.test(hay))h--;
+    if(/油炸|炸雞|雞排|鹽酥/.test(hay))h--;
+    if(/清蒸|蒸|水煮|涼拌|燙|沙拉|雞胸|清炒|豆腐|蔬菜|青菜/.test(name))h++}
+  h=Math.max(1,Math.min(5,h));
+  let m=known?known.m:"";
+  if(!m){const cm=CAT_MEAL[c];m=cm?[...MEAL_KEYS].filter(k=>cm[k]>=.35).join(""):"ld";
+    if(/早餐|吐司|蛋餅|燕麥|三明治|粥|饅頭/.test(name)&&!m.includes("b"))m="b"+m;
+    if(c==="sweet")m="s"}
+  return {name,category:c,meals:[...(m||"ld")],form:f,tags:t,health:h,minutes:min,kcal,ingredients:ing,steps:st,url,known:!!known}}
+function parseLocal(){
+  const txt=$("#paste").value.trim(),msg=$("#parse-msg");
+  if(txt.length<6){msg.textContent="先貼上食譜內容喔。";return}
+  const j=localParse(txt),r=normRecipe(j);if(!r){msg.textContent="看不出菜名，改用手動輸入吧。";return}
+  draft={...emptyDraft(),...r,id:undefined,min:r.min||"",ing:r.ing.join("\n"),st:r.st.join("\n"),url:r.url||""};
+  addMode="manual";render();const dup=dupOf(r);
+  const miss=[!r.ing.length?"食材":"",!r.st.length?"步驟":""].filter(Boolean).join("和");
+  $("#save-msg").textContent=dup?`整理好了，不過食譜庫裡好像已經有「${dup.n}」，確認一下是不是同一道。`
+    :`整理好了${miss?`，但沒找到${miss}，可以直接補在下面`:""}。分類、型態和標籤是照關鍵字猜的，確認一下再存。`}
+async function importFile(file,msgSel="#file-msg"){
+  const msg=$(msgSel);msg.textContent="讀取中…";
+  let j;try{if(file.size>5e6)throw 0;j=JSON.parse(await file.text())}catch(e){msg.textContent="讀不懂這個檔案，請確認是 5MB 以下的 JSON 檔。";return}
+  const arr=Array.isArray(j)?j:Array.isArray(j&&j.items)?j.items:Array.isArray(j&&j.recipes)?j.recipes:[];
+  const prefs=j&&!Array.isArray(j)&&j.prefs&&typeof j.prefs==="object"?cleanPrefs(j.prefs,j.history):null;
+  if(!arr.length&&!prefs){msg.textContent="檔案裡找不到食譜或喜好。";return}
+  const fresh=!S.onboarded;
+  if(prefs&&fresh){  // first run: take the backup as-is
+    applyPrefs(prefs,true);await importRecipes(arr,msg,true);
+    toast(`歡迎回來！已載入口味喜好和 ${prefs.history.length} 筆紀錄`);view="pick";picks=[];render();return}
+  const res=arr.length?await importRecipes(arr,msg,false):"";
+  if(!prefs){if(res)toast(res);view="recipes";render();return}
+  msg.innerHTML=`${res?esc(res)+"<br>":""}這個檔案也有口味喜好和 ${prefs.history.length} 筆用餐紀錄，要合併到現在的喜好嗎？<span class="row" style="margin-top:8px"><button class="btn primary" id="pref-merge" style="padding:8px 14px">合併</button><button class="btn line" id="pref-skip" style="padding:8px 14px">不用</button></span>`;
+  $("#pref-merge").onclick=()=>{applyPrefs(prefs,false);toast("喜好合併好了");view="recipes";render()};
+  $("#pref-skip").onclick=()=>{view="recipes";render()}}
+async function importRecipes(arr,msg,quiet){
+  const list=[];let dups=0,bad=0;
+  for(const x of arr.slice(0,500)){const r=normRecipe(x);if(!r){bad++;continue}
+    if(dupOf(r,undefined,list)){dups++;continue}
+    if(MINE.some(m=>m.id===r.id))r.id="my_"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+    list.push(r)}
+  const note=[dups?`${dups} 道已經在食譜庫裡`:"",bad?`${bad} 筆沒有菜名`:""].filter(Boolean).join("、");
+  if(!list.length)return "沒有新的食譜可以匯入"+(note?`（${note}）`:"")+"。";
+  if(!quiet)msg.textContent=`匯入 ${list.length} 道中…`;
+  // on a fresh start the preferences came from the same backup, so don't count these recipes twice
+  const ok=quiet?(MINE.push(...list),saveMineLocal(),await writeMine(list)):await addMine(list);
+  return ok?`匯入了 ${list.length} 道新食譜`+(note?`，略過 ${note}`:"")+"。":"資料庫滿了，只匯入了一部分。"}
+
+$("#tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;view=b.dataset.tab;resetArmed=false;delArmed=null;render()});
+render();
+/* standalone web app: cache the app shell so it opens offline and installs to the home screen */
+if(STANDALONE&&"serviceWorker"in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+
+</body>
+</html>
