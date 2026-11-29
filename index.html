@@ -13,8 +13,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="今天吃什麼">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-body{margin:0;font:14px/1.5 system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
+<style>:root{color-scheme:light;padding-top:var(--safe-area-inset-top,env(safe-area-inset-top,0px));padding-bottom:var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px))}
+body{margin:0;font:14px/1.5 system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none!important}
+body::before{content:"";position:fixed;top:0;left:0;right:0;z-index:60;pointer-events:none;height:var(--safe-area-inset-top,env(safe-area-inset-top,0px));background:var(--bg,#E6F4EF)}</style>
 </head>
 <body>
 <title>今天吃什麼</title>
@@ -90,6 +91,16 @@ h3{font-family:var(--display);font-size:15px;margin:0;color:var(--muted);font-we
 .hl{font-family:var(--display);font-size:13px}
 .hl.g{color:var(--good)} .hl.m{color:var(--mid)} .hl.j{color:var(--junk)}
 .btn{font-family:var(--display);border:2px solid var(--line);border-radius:16px;padding:12px 14px;font-size:16px;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;box-shadow:0 3px 0 var(--shadow);transition:transform .1s,box-shadow .1s;background:var(--surface);color:var(--ink)}
+.crop{position:fixed;inset:0;z-index:20;background:rgba(20,18,28,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:max(16px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px))}
+.crop-tip{color:#fff;margin:0;text-align:center;font-size:14px;max-width:480px}
+.crop-stage{position:relative;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;max-width:100%}
+.crop-stage img{display:block;max-width:calc(100vw - 32px);max-height:calc(100vh - 200px);pointer-events:none;-webkit-user-drag:none}
+.crop-box{position:absolute;border:2px solid var(--sun);box-shadow:0 0 0 9999px rgba(0,0,0,.55)}
+.crop-box i{position:absolute;width:26px;height:26px;border:4px solid var(--sun)}
+.crop-box i[data-h=nw]{left:-2px;top:-2px;border-right:0;border-bottom:0}.crop-box i[data-h=ne]{right:-2px;top:-2px;border-left:0;border-bottom:0}
+.crop-box i[data-h=sw]{left:-2px;bottom:-2px;border-right:0;border-top:0}.crop-box i[data-h=se]{right:-2px;bottom:-2px;border-left:0;border-top:0}
+.crop-bar{display:flex;gap:8px;width:100%;max-width:480px}.crop-bar .btn{flex:1;padding:12px 8px}
+.linkish{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;font:inherit;cursor:pointer}
 .btn:active{transform:translateY(3px);box-shadow:0 0 0 var(--shadow)}
 .btn.primary{background:var(--accent);color:var(--accent-ink)}
 .btn.ghost{background:var(--sky);color:#2A2833}
@@ -111,6 +122,9 @@ h3{font-family:var(--display);font-size:15px;margin:0;color:var(--muted);font-we
 .legend{display:flex;gap:14px;font-size:12.5px;color:var(--muted);flex-wrap:wrap}
 .legend b{font-variant-numeric:tabular-nums;color:var(--ink)}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+.btn.busy{opacity:.55;pointer-events:none}
+.cooklist li{cursor:pointer;padding:4px 0;border-radius:8px;-webkit-tap-highlight-color:transparent}
+.cooklist li.done{text-decoration:line-through;opacity:.45}
 details summary{cursor:pointer;font-family:var(--display);color:var(--accent);list-style:none}
 details summary::-webkit-details-marker{display:none}
 ol,ul{margin:6px 0 0;padding-left:1.3em}
@@ -188,6 +202,8 @@ const MEAL_KEYS=Object.keys(MEALS).join("");
 /* Inside claude.ai the viewer defines window.claude before any page script runs.
    Without it this file is running as the standalone web app: GPS, nearby restaurants and Google favorites switch on. */
 const STANDALONE=typeof window.claude==="undefined";
+/* inside the Android app (Capacitor): files ship inside the app, so no offline cache, and saving files goes through the phone */
+const NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const KINDS=[["all","不限"],["飯","吃飯"],["麵","吃麵"],["湯","湯・鍋"],["餅","麵包餅類"],["light","清爽輕食"],["foreign","異國料理"]];
 /* dish fields: n 名稱, c 類別, h 健康度 1(重口味)-5(清爽), m 時段, t 標籤(辣 牛 豬 海鮮 素), f 型態(飯 麵 湯 餅 其他), q 地圖搜尋字 */
 const D=(id,n,c,h,m,f,t=[],q)=>({id,n,c,h,m,f,t,q});
@@ -428,7 +444,10 @@ async function flush(){if(!dbRef)return;if(writing){dirty=true;return}writing=tr
 }catch(e){dbRef=null}})();
 
 let sampleFn=null;
-(async()=>{try{sampleFn=await claude.use("sample");if(sampleFn&&view==="pick"&&mode==="cook")render()}catch(e){}})();
+let aiImgCaps=null;   // what pictures this view may send to Claude (claude.ai), or null
+(async()=>{try{sampleFn=await claude.use("sample");
+  if(sampleFn){const l=await sampleFn.limits().catch(()=>null);aiImgCaps=l&&l.images||null}
+  if(sampleFn&&view==="pick")render()}catch(e){}})();
 
 /* ---------- recommendation engine ---------- */
 function mealNow(){const h=new Date().getHours()+new Date().getMinutes()/60;return h<10.5?"b":h<14.5?"l":h<17?"s":h<21?"d":"n"}
@@ -452,18 +471,112 @@ function score(d){
   if(catDays(d.c)<1)s*=0.6; // same category yesterday/today → nudge variety
   return s}
 function kindOk(d){if(kind==="all")return true;if(kind==="light")return d.h>=4;if(kind==="foreign")return FOREIGN.includes(d.c);return d.f===kind}
+/* ---------- keyword search: "辣 湯", "海鮮", "韓式", "清爽", "番茄 雞蛋"… turned into conditions, no AI ---------- */
+let kw="",cat="";
+/* how hungry today (just for now) and how much this person usually eats (learned, 0.6–1.6) */
+let hunger="normal";try{const h=JSON.parse(sessionStorage.getItem("whatToEat.hunger")||"null");if(h&&Date.now()-h.at<3*36e5)hunger=h.v}catch(e){}
+function setHunger(v){hunger=v;try{sessionStorage.setItem("whatToEat.hunger",JSON.stringify({v,at:Date.now()}))}catch(e){}}
+const HUNGER=[["hungry","很餓"],["normal","普通"],["small","吃不太下"]];
+const appetite=()=>Math.min(1.6,Math.max(.6,+S.appetite||1));
+const eatScale=()=>appetite()*(hunger==="hungry"?1.35:hunger==="small"?0.65:1);
+const appetiteLabel=a=>a<0.85?"小鳥胃":a>1.2?"大胃王":"一般";
+/* today's hunger nudges what gets suggested: filling rice/noodles when starving, soups and light food when you can't eat much */
+function hungerFit(d){
+  if(hunger==="hungry")return (d.f==="飯"||d.f==="麵"?1.8:d.f==="湯"?0.9:0.55)*(d.h<=3?1.2:0.8)*(/沙拉|優格|水果|輕食/.test(d.n)?0.4:1);
+  if(hunger==="small")return (d.f==="湯"?2.2:d.h>=4?1.4:0.8)*(d.h<=2?0.3:1)*(/便當|套餐|吃到飽|大份|炸雞桶|燒肉/.test(d.n)?0.4:1);
+  return 1}
+const inCats=(...cs)=>d=>cs.includes(d.c);
+const KW_RULES=[
+ [/^(辣|麻辣|很辣|重辣|香辣|辣的)$/,d=>d.t.includes("辣")],
+ [/^(不辣|不要辣)$/,d=>!d.t.includes("辣")],
+ [/^(牛|牛肉)$/,d=>d.t.includes("牛")],[/^(豬|豬肉)$/,d=>d.t.includes("豬")],
+ [/^(雞|雞肉)$/,d=>/雞/.test(d.n)],
+ [/^(海鮮|魚|蝦|海產)$/,d=>d.t.includes("海鮮")||/魚|蝦|蟹|蚵|海鮮|壽司|生魚/.test(d.n)],
+ [/^(素|素食|蔬食|吃素|無肉)$/,d=>d.t.includes("素")],
+ [/^(湯|喝湯|湯的|鍋|火鍋|暖|暖胃|熱的|熱呼呼|暖呼呼|冷天)$/,d=>d.f==="湯"],
+ [/^(麵|吃麵|麵食)$/,d=>d.f==="麵"],[/^(飯|吃飯|米飯|丼)$/,d=>d.f==="飯"],[/^(餅|麵包|吐司|三明治)$/,d=>d.f==="餅"],
+ [/^(清爽|健康|輕食|低卡|減脂|減肥|少油|清淡|不油)$/,d=>d.h>=4],
+ [/^(炸|炸的|炸物|油炸|酥炸)$/,d=>/炸|酥|雞排|豬排|天婦羅|章魚燒|地瓜球|臭豆腐/.test(d.n)],
+ [/^(邪惡|罪惡|爽吃|放縱|重口味|療癒|犒賞)$/,d=>d.h<=2],
+ [/^(甜|甜的|甜點|甜食|下午茶)$/,inCats("sweet")],
+ [/^(冰|冰的|涼|涼的|消暑|透心涼|夏天|冷的)$/,d=>/冰|涼|沙拉|冷|剉|生菜|優格|水果|波奇|蕎麥/.test(d.n)],
+ [/^(日式|日本|日料)$/,inCats("jp_noodle","jp_don","sushi")],[/^(韓式|韓國|韓)$/,inCats("kr")],
+ [/^(泰式|泰國)$/,inCats("thai")],[/^(越南|越式)$/,inCats("viet")],[/^(港式|廣東|粵)$/,inCats("canton")],
+ [/^(川菜|四川|湘菜)$/,inCats("sichuan")],[/^(義式|義大利)$/,inCats("italian")],[/^(美式|美國)$/,inCats("american","fast")],
+ [/^(墨西哥)$/,inCats("mexican")],[/^(印度|南洋|東南亞)$/,inCats("indian","thai","viet")],[/^(中東|地中海)$/,inCats("med")],
+ [/^(台式|台灣|古早味|在地)$/,d=>d.c.startsWith("tw_")||["congee","noodle","dumpling"].includes(d.c)],
+ [/^(異國|異國料理|國外)$/,d=>FOREIGN.includes(d.c)],
+ [/^(便宜|平價|省錢|銅板)$/,inCats("tw_snack","tw_bfast","tw_rice","noodle","dumpling","congee")],
+ [/^(宵夜|消夜)$/,d=>d.m.includes("n")],[/^(早餐|早點)$/,d=>d.m.includes("b")],[/^(點心|零食|小點)$/,d=>d.m.includes("s")],
+ [/^(高蛋白|增肌|蛋白質)$/,d=>d.h>=4&&(d.t.includes("牛")||d.t.includes("海鮮")||/雞|蛋|牛|魚|豆腐/.test(d.n))],
+ [/^(飽|吃飽|大份量|很餓|餓)$/,d=>d.h<=3&&(d.f==="飯"||d.f==="麵")],
+ [/^(快|快速|簡單|懶)$/,d=>!d.min||d.min<=20],
+];
+function kwTerms(){return kw.split(/[\s,，、+＋/]+/).map(x=>x.trim()).filter(Boolean).slice(0,6)}
+/* one word matches a dish when a rule says so, or the word appears in its name, search word, category or ingredients */
+function termHit(t,d){
+  for(const[rx,fn]of KW_RULES)if(rx.test(t))return fn(d);
+  const hay=[d.n,d.q||"",CUISINES[d.c]||"",...(d.ing||[])].join(" ");
+  if(hay.includes(t))return true;
+  const al=DISH_ALIAS.find(([k,v])=>k.test(t)||(t.length>=3&&v.test(t)));  // 披薩 / pizza and friends
+  return !!(al&&(al[1].test(d.n)||al[1].test(d.q||"")))}
+/* all words must match; if nothing does, fall back to "any word" */
+function kwFilter(list){
+  const ts=kwTerms();if(!ts.length)return {list,all:true};
+  const all=list.filter(d=>ts.every(t=>termHit(t,d)));
+  if(all.length)return {list:all,all:true};
+  return {list:list.filter(d=>ts.some(t=>termHit(t,d))),all:false}}
+/* something new: dishes you've never picked or rarely pick come first while searching */
+function novelty(d){const dw=S.dw[d.id]||1;return daysSince(d.id)>=99&&dw<=1?1.8:dw>1.3?0.5:1}
+let kwInfo={n:0,all:true};
 function pool(){
   const list=mode==="out"?DISHES:RECIPES.concat(MINE);
   const veg=S.avoid.includes("葷");
-  let p=list.filter(d=>d.m.includes(meal)&&kindOk(d)&&!d.t.some(t=>S.avoid.includes(t))&&(!veg||d.t.includes("素")));
+  if(kw){  // searching: ignore meal slot, kind chips and the junk guard, but never what you don't eat
+    const base=list.filter(d=>!d.t.some(t=>S.avoid.includes(t))&&(!veg||d.t.includes("素"))&&(!cat||d.c===cat));
+    const r=kwFilter(base);kwInfo={n:r.list.length,all:r.all};return r.list}
+  const ok=d=>!d.t.some(t=>S.avoid.includes(t))&&(!veg||d.t.includes("素"));
+  if(cat){  // a category you chose: stay inside it; ignore the meal slot if nothing fits this time of day
+    const inCat=list.filter(d=>d.c===cat&&ok(d)&&kindOk(d));const now=inCat.filter(d=>d.m.includes(meal));
+    return now.length?now:inCat}
+  let p=list.filter(d=>d.m.includes(meal)&&kindOk(d)&&ok(d));
   if(junkGuard().on){const clean=p.filter(d=>d.h>=3);if(clean.length>=3)p=clean}
   return p}
+/* dish types: dishes grouped by what you'd search for (their q word) */
+const TYPE_KEY={窯烤披薩:"披薩",清燉牛肉麵:"牛肉麵",迴轉壽司:"壽司",海鮮丼:"丼飯",豬排:"丼飯",沾麵:"拉麵",素食火鍋:"素食",素食麵:"素食",蔬食漢堡:"素食",健康便當:"健康餐盒",波奇碗:"健康餐盒","poke 波奇碗":"健康餐盒",
+  越南麵包:"越南料理",越南河粉:"越南料理",墨西哥捲餅:"墨西哥料理",中東料理:"地中海料理",沙威瑪:"地中海料理",雲吞麵:"港式飲茶",燒臘:"港式燒臘",煲仔飯:"港式燒臘",
+  小火鍋:"火鍋",涮涮鍋:"火鍋",麻辣鍋:"火鍋",部隊鍋:"韓式料理",豆腐鍋:"韓式料理",韓式拌飯:"韓式料理",韓式飯捲:"韓式料理",韓式烤肉:"燒肉",麥當勞:"速食",美式漢堡:"漢堡",
+  水煎包:"包子",麵店:"麵店",刀削麵:"麵店",炸醬麵:"麵店",車輪餅:"點心小吃",地瓜球:"點心小吃",章魚燒:"點心小吃",蔥抓餅:"點心小吃",大腸包小腸:"點心小吃",麻糬:"點心小吃",烤地瓜:"點心小吃",
+  豆花:"甜品",冰店:"甜品",湯圓:"甜品",蛋塔:"甜品",甜點店:"甜品",鬆餅:"甜品",水果攤:"水果",鹽酥雞:"炸物",雞排:"炸物",臭豆腐:"炸物",炸雞:"炸雞"};
+const TYPE_LABEL={早餐店:"台式早餐",豆漿店:"豆漿店早餐",超商:"超商輕食",便當:"便當",日式定食:"日式定食",丼飯:"丼飯",速食:"速食",點心小吃:"小點心"};
+let rollType=true,shownN={};try{rollType=localStorage.getItem("whatToEat.roll")!=="dish"}catch(e){}
+function buildTypes(list){
+  const g=new Map();
+  for(const d of list){const q=TYPE_KEY[d.q]||d.q||CUISINES[d.c];if(!g.has(q))g.set(q,[]);g.get(q).push(d)}
+  return [...g].map(([q,ms])=>{
+    const most=k=>{const c={};for(const d of ms)c[d[k]]=(c[d[k]]||0)+1;return Object.entries(c).sort((a,b)=>b[1]-a[1])[0][0]};
+    const one=ms.length===1&&!(GENERIC_Q.test(q)||TYPE_LABEL[q]);
+    return {id:"t:"+q,n:one?ms[0].n:(TYPE_LABEL[q]||q),q,c:most("c"),f:most("f"),h:Math.round(ms.reduce((a,d)=>a+d.h,0)/ms.length),
+      t:ms[0].t.filter(t=>ms.every(d=>d.t.includes(t))),m:[...new Set(ms.flatMap(d=>[...d.m]))].join(""),isType:true,members:ms.map(d=>d.n)}})}
+const typeMode=()=>mode==="out"&&rollType;
 function draw(){
-  const p=pool().map(d=>({d,w:score(d)}));const out=[];
+  // in type mode each type is one entry (its dishes averaged), so one dish can't keep winning; anything just shown is less likely to come back
+  const base=pool(),list=typeMode()?buildTypes(base):base;
+  const sc=d=>d.isType?base.filter(x=>(TYPE_KEY[x.q]||x.q||CUISINES[x.c])===d.q).reduce((a,x,_,arr)=>a+score(x)/arr.length,0)*(S.dw[d.id]||1):score(d);
+  let p=list.map(d=>{const b=nearBoost(d);return {d,b,w:sc(d)*b*hungerFit(d)*(kw?novelty(d):1)/(1+(shownN[d.id]||0))}});
+  if(p.filter(x=>x.b>=1.2).length>=3)p=p.filter(x=>x.b>=1.2);  // enough dishes sold nearby: only suggest those
+  const out=[];
   while(out.length<3&&p.length){const tot=p.reduce((a,b)=>a+b.w,0);let r=Math.random()*tot,i=0;
     for(;i<p.length-1;i++){r-=p[i].w;if(r<=0)break}out.push(p[i].d);p.splice(i,1)}
-  picks=out;aiRecipe=null}
+  picks=out;aiRecipe=null;if(out[0])shownN[out[0].id]=(shownN[out[0].id]||0)+1}
 function reason(d){
+  if(hunger!=="normal"&&!kw){const r=hunger==="hungry"?(d.f==="飯"||d.f==="麵"?"今天很餓，吃這個比較飽。":""):(d.f==="湯"||d.h>=4?"吃不太下的時候，這個比較好入口。":"");if(r)return r}
+  if(d.isType&&!kw){const g=junkGuard();
+    if(g.on&&d.h>=4)return "最近吃得比較重口味，這餐換清爽一點。";
+    if((S.dw[d.id]||1)>1.3)return "你常選這類，應該不會踩雷。";
+    if(S.likes.includes(d.c)||(S.cw[d.c]||1)>1.2)return "你常選"+CUISINES[d.c]+"，今天就吃這類。";
+    return "今天換吃這類看看。"}
+  if(kw)return `照「${kw}」${kwInfo.all?"":"（部分符合）"}找到 ${kwInfo.n} 道，`+(novelty(d)>1?"這道你還沒選過，試試看。":(S.dw[d.id]||1)>1.3?"這道你常吃，應該不會踩雷。":"換個新口味。");
   const g=junkGuard();
   if(g.on&&d.h>=4)return "最近吃得比較重口味，這餐幫你換清爽一點。";
   if(d.mine)return "這是你自己加的食譜，照你的口味來。";
@@ -472,6 +585,14 @@ function reason(d){
   if(d.h>=5)return "高蛋白、多蔬菜，吃完不會太撐。";
   if(d.h<=2)return "偶爾吃一次沒關係，下一餐會幫你平衡回來。";
   return "換換口味，試試看"+CUISINES[d.c]+"。"}
+/* changed my mind ("換一道" / "改煮別的"): take back the meal that was just recorded and what it taught */
+function unlearn(d){
+  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  for(let i=S.history.length-1;i>=0;i--){const h=S.history[i];if(h.id===d.id&&Date.now()-h.t<12*36e5){S.history.splice(i,1);break}}
+  if(d.id!=="ai"){
+    if(d.c)S.cw[d.c]=clamp((S.cw[d.c]||1)/1.12,.3,3);if(d.id)S.dw[d.id]=clamp((S.dw[d.id]||1)/1.25,.1,3);
+    if(d.f)S.fw[d.f]=clamp((S.fw[d.f]||1)/1.05,.5,2);for(const t of d.t||[])S.tw[t]=clamp((S.tw[t]||1)/1.05,.5,2)}
+  commit()}
 function learn(d,k){
   const cw=S.cw[d.c]||1,dw=S.dw[d.id]||1,clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
   const nudge=f=>{S.fw[d.f]=clamp((S.fw[d.f]||1)*f,.5,2);for(const t of d.t)S.tw[t]=clamp((S.tw[t]||1)*f,.5,2)};
@@ -481,11 +602,98 @@ function learn(d,k){
   else if(k==="no"){S.dw[d.id]=clamp(dw*0.55,.1,3);S.cw[d.c]=clamp(cw*0.96,.3,3)}
   commit()}
 
+/* ---------- dish → nearby restaurants ---------- */
+/* how a dish shows up in shop names and map tags: Chinese words, English names, chains, OpenStreetMap cuisine values */
+const DISH_ALIAS=[
+ [/披薩|比薩/,/pizza|pizzeria|必勝客|達美樂|拿坡里|披薩|比薩/i],
+ [/漢堡/,/burger|漢堡|麥當勞|摩斯|頂呱呱|丹丹/i],
+ [/炸雞|雞排|鹽酥雞/,/chicken|炸雞|肯德基|kfc|頂呱呱|popeyes|雞排|鹹酥雞|鹽酥雞|香雞/i],
+ [/麥當勞|速食/,/麥當勞|mcdonald|肯德基|kfc|摩斯|mos burger|漢堡王|burger king|頂呱呱|丹丹|fast_food/i],
+ [/拉麵|沾麵/,/ramen|ラーメン|拉麵|麵屋|一蘭|一風堂|沾麵/i],
+ [/烏龍/,/udon|烏龍|丸龜/i],[/蕎麥/,/soba|蕎麥/i],
+ [/壽司/,/sushi|壽司|すし|爭鮮|藏壽司|壽司郎|はま/i],
+ [/咖哩/,/curry|咖哩|カレー|coco/i],
+ [/牛排/,/steak|牛排/i],
+ [/義大利麵/,/pasta|spaghetti|義大利麵|義式/i],[/燉飯/,/risotto|燉飯|義式/i],
+ [/三明治|早午餐|班尼迪克|吐司/,/sandwich|subway|三明治|早午餐|brunch|吐司/i],
+ [/河粉|越南|越式/,/pho|vietnamese|河粉|越南|越式/i],
+ [/沙拉|波奇|poke/i,/salad|沙拉|poke|波奇/i],
+ [/火鍋|涮涮鍋|麻辣鍋|豆腐鍋|部隊鍋/,/hot_?pot|火鍋|鍋物|涮|麻辣/i],
+ [/小籠包|湯包/,/小籠|湯包|鼎泰豐|京鼎|點水樓|xiao_?long/i],
+ [/水餃|鍋貼|餛飩/,/dumpling|餃|八方雲集|四海遊龍|鍋貼|餛飩|抄手/i],
+ [/包子|水煎包/,/包子|水煎包|生煎|饅頭|包舖/i],
+ [/丼/,/丼|donburi|beef_bowl|食其家|すき家|吉野家|sukiya|yoshinoya/i],
+ [/定食/,/定食|食堂|japanese/i],
+ [/鬆餅/,/pancake|waffle|鬆餅/i],
+ [/甜點|蛋塔/,/dessert|cake|pastry|甜點|蛋糕|蛋塔|烘焙|bakery/i],
+ [/塔可|墨西哥|捲餅/,/taco|burrito|mexican|墨西哥/i],
+ [/韓式|拌飯|飯捲/,/korean|韓/i],[/泰式/,/thai|泰/i],[/印度/,/indian|印度/i],
+ [/海南雞|叻沙|南洋/,/malaysian|singapore|海南|南洋|星馬|叻沙/i],
+ [/沙威瑪|中東|地中海/,/kebab|shawarma|沙威瑪|turkish|greek|mediterranean|middle_eastern|lebanese|中東|地中海|希臘|土耳其/i],
+ [/燒臘/,/燒臘|燒鵝|燒臘|叉燒/i],[/港式|點心/,/港式|茶餐廳|飲茶|dim_sum|cantonese/i],
+ [/燒肉|烤肉/,/燒肉|yakiniku|barbecue|bbq|烤肉/i],[/居酒屋|串燒/,/居酒屋|izakaya|串燒|yakitori/i],
+ [/手搖飲/,/bubble_tea|手搖|茶飲|飲料|奶茶|珍珠/i],
+ [/豆花|剉冰|冰店|湯圓/,/豆花|冰|ice_cream|湯圓|甜湯/i],
+ [/早餐店|豆漿店/,/早餐|breakfast|美而美|麥味登|拉亞|q ?burger|豆漿|弘爺|晨間/i],
+ [/便當|自助餐/,/便當|自助餐|飯包|bento/i],
+ [/素食|蔬食/,/素|蔬食|vegetarian|vegan/i],[/健康/,/健康餐|餐盒|健身|舒肥|salad/i],
+ [/牛肉麵/,/牛肉麵|beef_noodles/i],[/麵店/,/麵|noodle/i],[/川菜/,/川|麻辣|四川|sichuan|湘/i],
+ [/炒飯/,/炒飯|熱炒|快炒|fried_rice/i],[/美式/,/american|美式|burger|diner/i],
+];
+/* searches that name a kind of shop rather than one dish: shops of the same type count as a match */
+const GENERIC_Q=/^(早餐店|豆漿店|超商|便當|排骨便當|自助餐|麵店|川菜|港式飲茶|日式定食|丼飯|泰式料理|越南料理|印度料理|南洋料理|早午餐|美式餐廳|墨西哥料理|地中海料理|中東料理|健康餐盒|健康便當|素食|速食|甜點店|居酒屋|燒肉|炒飯|滷味|沙拉|清粥小菜)$/;
+/* words to look for in a shop name: the search word and the dish name (牛肉麵＋燙青菜 → 牛肉麵) */
+function dishWords(d){
+  const w=[...(d.q||"").split(/\s+/),String(d.n).split(/[＋+（(、／]/)[0].replace(/加蛋|套餐$/,"")];
+  return [...new Set(w.map(x=>x.trim()).filter(x=>x.length>=2&&!/^(超商|便利商店|餐廳|小吃)$/.test(x)))]}
+/* the dish's own search word decides first (泰式炒河粉 → 泰式, not 越南河粉); the name only helps when that finds nothing */
+const dishRx=d=>dishRx.c[d.id]||(dishRx.c[d.id]=(()=>{
+  const by=ws=>DISH_ALIAS.filter(([k])=>ws.some(w=>k.test(w))).map(a=>a[1]);
+  const q=by((d.q||"").split(/\s+/).filter(Boolean));return q.length?q:by(dishWords(d))})());dishRx.c={};
+/* 2 = the shop clearly sells it (name or map tag), 1 = same kind of shop (only for generic searches), 0 = no */
+function dishMatch(d,p){
+  if(p.open===false)return 0;
+  const hay=p.n+" "+(p.cu||"");
+  if(dishWords(d).some(w=>p.n.includes(w))||dishRx(d).some(rx=>rx.test(hay)))return 2;
+  return GENERIC_Q.test(d.q||"")&&p.c&&!p.weak&&p.c===d.c?1:0}
+function nearBoost(d){
+  if(!(STANDALONE&&mode==="out"&&near.status==="ready"&&near.places.length))return 1;
+  let best=0;for(const p of near.places){const m=dishMatch(d,p);if(m>best){best=m;if(m===2)break}}
+  return best===2?1.6:best===1?1.2:0.3}   // nothing nearby sells it: rarely suggest it
+function dishPlaces(d){
+  const veg=S.avoid.includes("葷");
+  return near.places.map(p=>({p,m:dishMatch(d,p)})).filter(x=>x.m&&(!veg||x.p.t.includes("素")||x.m===2))
+    .sort((a,b)=>b.m-a.m||placeScore(b.p)-placeScore(a.p)).slice(0,5).map(x=>({...x.p,hit:x.m===2}))}
+function kwPlaces(){
+  if(!(STANDALONE&&mode==="out"&&near.status==="ready"))return [];
+  const ts=kwTerms();
+  return near.places.filter(p=>p.open!==false&&ts.some(t=>{const hay=p.n+" "+(p.cu||"")+" "+(p.weak?"":CUISINES[p.c]||"");
+    if(hay.toLowerCase().includes(t.toLowerCase()))return true;const al=DISH_ALIAS.find(([k,v])=>k.test(t)||(t.length>=3&&v.test(t)));return !!(al&&al[1].test(hay))}))
+    .sort((a,b)=>placeScore(b)-placeScore(a)).slice(0,5)}
+function catPlaces(){
+  if(!(cat&&STANDALONE&&mode==="out"&&near.status==="ready"))return [];
+  return near.places.filter(p=>p.c===cat&&!p.weak&&p.open!==false).sort((a,b)=>placeScore(b)-placeScore(a)).slice(0,8)}
+function shopCard(p,src,i){return `<div class="card" style="gap:6px;padding:12px 16px">
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px"><b style="min-width:0;overflow-wrap:anywhere">${esc(p.n)}</b><span class="small" style="white-space:nowrap">${fmtDist(p.dist)}</span></div>
+    ${p.rating?`<div class="meta"><span>★ ${p.rating}（${p.reviews}）</span>${p.open===true?`<span class="tag">營業中</span>`:""}</div>`:""}
+    <div class="row"><a class="btn primary" href="${esc(navUrl(p))}" target="_blank" rel="noopener" style="padding:6px 12px;font-size:14px">帶我去</a><a class="btn line" href="${esc(infoUrl(p))}" target="_blank" rel="noopener" style="padding:6px 12px;font-size:14px">看評論和菜單</a><button class="btn line" data-menu="${src}:${i}" style="padding:6px 12px;font-size:14px">${MENUS[p.id]?"用存好的菜單配":"貼菜單幫我配"}</button></div></div>`}
+function catPlacesHtml(){const ps=catPlaces();if(!(cat&&STANDALONE&&mode==="out"&&near.status==="ready"))return "";
+  return `<div><h3 style="margin-bottom:8px">附近的${esc(CUISINES[cat])}（${ps.length} 家）</h3>${ps.length?`<div style="display:grid;gap:10px">${ps.map((p,i)=>shopCard(p,"cat",i)).join("")}</div>`
+    :`<div class="card"><p class="empty">附近查到的店裡沒有${esc(CUISINES[cat])}。<a href="${gmapSearch(CUISINES[cat])}" target="_blank" rel="noopener" style="color:var(--accent)">在 Google 地圖找找看</a></p></div>`}</div>`}
+function kwPlacesHtml(){const ps=kwPlaces();if(!ps.length)return "";
+  return `<div><h3 style="margin-bottom:8px">附近跟「${esc(kw)}」有關的店</h3><div style="display:grid;gap:10px">${ps.map((p,i)=>shopCard(p,"kw",i)).join("")}</div></div>`}
+/* Google Maps search around where you are: with a known position the map opens centred there, not wherever Google guesses */
+const herePos=()=>near&&near.lat!=null&&near.lng!=null?{lat:near.lat,lng:near.lng}:null;
+function gmapSearch(q,at){const p=at||herePos();
+  if(p&&isFinite(p.lat)&&isFinite(p.lng))return `https://www.google.com/maps/search/${encodeURIComponent(q)}/@${(+p.lat).toFixed(6)},${(+p.lng).toFixed(6)},${at?18:16}z`;
+  return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(q)}
+function dishSearchUrl(d){return gmapSearch((d.q||d.n)+(near.how==="area"&&near.q&&!herePos()?" "+near.q:""))}
+
 /* ---------- ui helpers ---------- */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function meter(h){const c=healthClass(h);return `<span class="meter ${c}" aria-label="健康度 ${h}/5">${[1,2,3,4,5].map(i=>`<i class="${i<=h?"on":""}"></i>`).join("")}</span><span class="hl ${c}">${healthLabel(h)}</span>`}
-function mapUrl(d){const q=(d.q||d.n)+" "+(S.area.trim()||"附近");return "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(q)}
+function mapUrl(d){return herePos()?gmapSearch(d.q||d.n):gmapSearch((d.q||d.n)+" "+(S.area.trim()||"附近"))}
 function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2200)}
 function weekStats(){const wk=S.history.filter(x=>Date.now()-x.t<7*864e5);
   return {g:wk.filter(x=>x.h>=4).length,m:wk.filter(x=>x.h===3).length,j:wk.filter(x=>x.h<=2).length,n:wk.length}}
@@ -592,14 +800,20 @@ function isFav(p){const nn=normName(p.n);
     return f.lat==null||p.lat==null||distM(f.lat,f.lng,p.lat,p.lng)<3000})}
 function placeLabel(p){return CUISINES[p.c]||"餐廳"}
 function navUrl(p){return `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=walking`}
-function infoUrl(p){return p.url||`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.n)}${p.gid?`&query_place_id=${encodeURIComponent(p.gid)}`:""}`}
+function infoUrl(p){if(p.url)return p.url;if(p.gid)return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.n)}&query_place_id=${encodeURIComponent(p.gid)}`;
+  return gmapSearch(p.n,isFinite(p.lat)&&isFinite(p.lng)?{lat:p.lat,lng:p.lng}:null)}   // this shop, at its own spot (not another branch)
 
 /* --- location --- */
-function locate(){return new Promise((ok,bad)=>{
-  if(!("geolocation"in navigator))return bad(new Error("這個瀏覽器不支援定位。"));
-  navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude}),
-    e=>bad(new Error(e.code===1?"沒有定位權限。請到瀏覽器或手機設定允許這個網站使用位置，或改用下面的「常去地點」。":e.code===3?"定位逾時，到窗邊或室外再試一次。":"暫時抓不到位置，再試一次。")),
-    {enableHighAccuracy:false,timeout:12000,maximumAge:120000})})}
+/* quick Wi-Fi/cell fix first; if that finds nothing, ask for GPS before giving up */
+function locateOnce(high){return new Promise((ok,bad)=>navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude}),bad,
+  high?{enableHighAccuracy:true,timeout:20000,maximumAge:0}:{enableHighAccuracy:false,timeout:10000,maximumAge:120000}))}
+async function locate(){
+  if(!("geolocation"in navigator))throw new Error("這個瀏覽器不支援定位。");
+  let e;
+  try{return await locateOnce(false)}catch(x){e=x}
+  if(e&&e.code!==1){near={...near,msg:"改用 GPS 定位，再等一下…"};render();try{return await locateOnce(true)}catch(x){e=x}}
+  throw new Error(e&&e.code===1?(NATIVE?"沒有定位權限。請到手機的「設定」→「應用程式」→「今天吃什麼」→「權限」允許位置，或在下面輸入地點。":"沒有定位權限。請到瀏覽器或手機設定允許這個網站使用位置，或在下面輸入地點。")
+    :e&&e.code===3?"定位逾時，到窗邊或室外再試一次。":"暫時抓不到位置，確認手機的定位有打開，再試一次。")}
 
 /* --- Google Places (needs the person's own Maps API key) --- */
 let gmPromise=null;
@@ -632,7 +846,7 @@ async function googleNearby(key,lat,lng,radius){
     let open;try{open=p.regularOpeningHours?await p.isOpen():undefined}catch(e){open=undefined}
     const plat=p.location.lat(),plng=p.location.lng();
     out.push({id:"g:"+p.id,gid:p.id,n,lat:plat,lng:plng,dist:distM(lat,lng,plat,plng),rating:p.rating||null,reviews:p.userRatingCount||0,
-      price:PRICE[p.priceLevel]??null,open,addr:p.formattedAddress||"",url:p.googleMapsURI||"",src:"google",...classifyPlace(n,p.types||[])})}
+      price:PRICE[p.priceLevel]??null,open,addr:p.formattedAddress||"",url:p.googleMapsURI||"",src:"google",cu:(p.types||[]).join(";"),...classifyPlace(n,p.types||[])})}
   return out}
 async function googleGeocode(key,q){
   const {Place}=await loadGoogle(key);
@@ -641,28 +855,52 @@ async function googleGeocode(key,q){
   return {lat:places[0].location.lat(),lng:places[0].location.lng()}}
 
 /* --- OpenStreetMap (free, no key) --- */
+function osmPlace(n,plat,plng,lat,lng,t,amenity){
+  let cls=classifyPlace(n,[],t.cuisine||"");
+  // no name or cuisine evidence: guess from the kind of place, but mark it weak so category lists leave it out
+  if(!cls.c&&amenity==="fast_food")cls={...cls,c:"tw_snack",h:CAT_H.tw_snack||3,weak:true};
+  if(!cls.c&&amenity==="cafe")cls={...cls,c:"brunch",h:CAT_H.brunch||3,weak:true};
+  if(!cls.c&&amenity==="food_court")cls={...cls,c:"tw_rice",h:CAT_H.tw_rice||3,weak:true};
+  if(!cls.c&&amenity==="ice_cream")cls={...cls,c:"sweet",h:CAT_H.sweet||2};
+  if(t["diet:vegetarian"]==="only"||t["diet:vegan"]==="only")cls.t=[...new Set([...cls.t,"素"])];
+  return cls}
+/* Nominatim: the OpenStreetMap search service. Asks for restaurants, fast food and cafés inside a box around you, one request per second (its usage rule) */
+async function nominatimNearby(lat,lng,radius){
+  const dLat=radius/111320,dLng=radius/(111320*Math.cos(lat*Math.PI/180));
+  const box=[lng-dLng,lat+dLat,lng+dLng,lat-dLat].map(v=>v.toFixed(5)).join(",");
+  const out=[],seen=new Set();let ok=0;
+  for(const[i,am]of["restaurant","fast_food","cafe"].entries()){
+    if(i)await new Promise(r=>setTimeout(r,1100));
+    const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+    try{
+      const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&amenity=${am}&viewbox=${box}&bounded=1&limit=40&extratags=1&namedetails=1&accept-language=zh-TW`,{signal:ctl.signal});
+      if(!r.ok)continue;const j=await r.json();ok++;
+      for(const e of j){
+        const nd=e.namedetails||{},n=nd["name:zh"]||nd["name:zh-Hant"]||e.name||nd.name;if(!n)continue;
+        const id="o:"+(e.osm_type||"")[0]+e.osm_id;if(seen.has(id))continue;seen.add(id);
+        const plat=+e.lat,plng=+e.lon,d=distM(lat,lng,plat,plng);if(d>radius*1.05)continue;
+        const t=e.extratags||{};
+        out.push({id,n,lat:plat,lng:plng,dist:d,rating:null,reviews:0,price:null,open:undefined,addr:"",src:"osm",cu:String(t.cuisine||""),...osmPlace(n,plat,plng,lat,lng,t,e.type||am)})}
+    }catch(x){}finally{clearTimeout(tm)}}
+  if(!ok)throw new Error("osm-down");
+  return out}
 async function osmNearby(lat,lng,radius){
   const q=`[out:json][timeout:25];nwr(around:${radius},${lat},${lng})[amenity~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"][name];out center tags 150;`;
-  // public Overpass servers are sometimes busy or refuse a network: try them in turn, 20 s each
+  // public Overpass servers are sometimes busy or refuse a network: try them in turn, 12 s each
   const SERVERS=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter","https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
   let j=null;
   for(const url of SERVERS){
-    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),20000);
+    const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),12000);
     try{const r=await fetch(url,{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"},signal:ctl.signal});
       if(r.ok){j=await r.json();break}}catch(e){}finally{clearTimeout(t)}}
-  if(!j)throw new Error("OpenStreetMap 的伺服器現在都很忙，等一下再試，或改用 Google 金鑰。");
+  if(!j)throw new Error("免費的店家資料（OpenStreetMap）現在連不上，等一下再試。想穩定一點，可以到「喜好」填入 Google 金鑰。");
   const out=[];
   for(const e of j.elements||[]){
     const t=e.tags||{},n=t["name:zh"]||t.name;if(!n)continue;
     const plat=e.lat??(e.center&&e.center.lat),plng=e.lon??(e.center&&e.center.lon);if(plat==null)continue;
-    let cls=classifyPlace(n,[],t.cuisine||"");
-    if(!cls.c&&t.amenity==="fast_food")cls={...cls,c:"tw_snack",h:CAT_H.tw_snack||3};
-    if(!cls.c&&(t.amenity==="cafe"))cls={...cls,c:"brunch",h:CAT_H.brunch||3};
-    if(!cls.c&&t.amenity==="food_court")cls={...cls,c:"tw_rice",h:CAT_H.tw_rice||3};
-    if(!cls.c&&t.amenity==="ice_cream")cls={...cls,c:"sweet",h:CAT_H.sweet||2};
-    if(t["diet:vegetarian"]==="only"||t["diet:vegan"]==="only")cls.t=[...new Set([...cls.t,"素"])];
+    const cls=osmPlace(n,plat,plng,lat,lng,t,t.amenity);
     out.push({id:"o:"+e.type+e.id,n,lat:plat,lng:plng,dist:distM(lat,lng,plat,plng),rating:null,reviews:0,price:null,open:undefined,
-      addr:[t["addr:city"],t["addr:district"],t["addr:street"],t["addr:housenumber"]].filter(Boolean).join(""),src:"osm",...cls})}
+      addr:[t["addr:city"],t["addr:district"],t["addr:street"],t["addr:housenumber"]].filter(Boolean).join(""),src:"osm",cu:String(t.cuisine||""),...cls})}
   return out}
 async function osmGeocode(q){
   const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),15000);
@@ -671,32 +909,38 @@ async function osmGeocode(q){
   catch(e){throw new Error("查地點逾時了，檢查一下網路再試。")}finally{clearTimeout(t)}if(!j.length)throw new Error(`找不到「${q}」這個地點。`);
   return {lat:+j[0].lat,lng:+j[0].lon}}
 
+async function freeNearby(lat,lng,radius){
+  try{const p=await nominatimNearby(lat,lng,radius);if(p.length)return p}catch(e){}
+  return await osmNearby(lat,lng,radius)}
 /* --- fetch + cache --- */
 async function findNearby(how,opt={}){
   const key=LS(GKEY)||"",radius=S.radius||1000,place=how==="area"?(opt.q||S.area):"";
-  near={...near,status:"locating",msg:how==="area"?`找「${place}」的位置…`:"正在找你在哪裡…"};render();
+  let pos=opt.pos||null;
+  near={...near,status:pos?"loading":"locating",msg:pos?"重新查附近的店…":how==="area"?`找「${place}」的位置…`:"正在找你在哪裡…"};render();
   try{
-    const pos=how==="area"?(key?await googleGeocode(key,place):await osmGeocode(place)):await locate();
+    if(!pos)pos=how==="area"?(key?await googleGeocode(key,place):await osmGeocode(place)):await locate();
     const src=key?"google":"osm";
-    const ck=`${src}|${pos.lat.toFixed(3)}|${pos.lng.toFixed(3)}|${radius}|${src==="google"?meal:""}`;
+    const ck=`v2|${src}|${pos.lat.toFixed(3)}|${pos.lng.toFixed(3)}|${radius}|${src==="google"?meal:""}`;
     let cache=null;try{cache=JSON.parse(LS(NEARKEY)||"null")}catch(e){}
     let places;
     if(cache&&cache.k===ck&&Date.now()-cache.at<15*60e3)places=cache.places;   // reuse for 15 min: saves Google quota
     else{
       near={...near,status:"loading",msg:src==="google"?"向 Google 地圖查附近的店…":"向 OpenStreetMap 查附近的店…"};render();
-      places=src==="google"?await googleNearby(key,pos.lat,pos.lng,radius):await osmNearby(pos.lat,pos.lng,radius);
+      places=src==="google"?await googleNearby(key,pos.lat,pos.lng,radius):await freeNearby(pos.lat,pos.lng,radius);
       LS(NEARKEY,JSON.stringify({k:ck,at:Date.now(),places}))}
     // saved Google Maps favourites that sit inside the circle but weren't returned
     for(const f of FAVS){if(f.lat==null)continue;const d=distM(pos.lat,pos.lng,f.lat,f.lng);
       if(d<=radius&&!places.some(p=>normName(p.n)===normName(f.name)||distM(p.lat,p.lng,f.lat,f.lng)<40))
         places.push({id:"f:"+normName(f.name),n:f.name,lat:f.lat,lng:f.lng,dist:d,rating:null,reviews:0,price:null,open:undefined,addr:f.addr||"",url:f.url||"",src:"fav",...classifyPlace(f.name)})}
     places.forEach(p=>p.fav=isFav(p));
+    picks=[];
     near={status:"ready",msg:"",places,src,lat:pos.lat,lng:pos.lng,at:Date.now(),radius,how,q:place,label:how==="area"?place:"你附近",note:opt.note||""};
     drawPlaces();
   }catch(e){
     // GPS failed on the automatic first try: fall back to the usual area instead of stopping
-    if(opt.auto&&how==="gps"&&S.area)return findNearby("area",{note:"抓不到 GPS，先用常去地點找。"});
-    near={...near,status:"error",msg:e&&e.message||"查詢失敗，再試一次。"}}
+    if(!pos&&opt.auto&&how==="gps"&&S.area)return findNearby("area",{note:"抓不到 GPS，先用常去地點找。"});
+    // stage tells the screen whether we don't know where you are, or know it but couldn't list the shops
+    near={...near,status:"error",stage:pos?"places":"locate",pos,how,q:place,label:how==="area"?place:"你附近",msg:e&&e.message||"查詢失敗，再試一次。"}}
   render()}
 /* eating out starts by finding where you are: locate on its own the first time, and again when the app comes back after a while */
 let nearTried=false;
@@ -754,20 +998,24 @@ function nearbyCard(){
     <div class="row" style="justify-content:space-between"><span style="font-family:var(--display)">${esc(near.label)} ${fmtDist(near.radius)}內有 ${near.places.length} 家</span>
     <span class="tag">${near.src==="google"?"Google 地圖":"OpenStreetMap"}</span></div>
     ${chipGroup("radius",radii.map(([v,l])=>[String(v),l]),String(S.radius||1000),false)}
-    <div class="row"><button class="btn line" id="relocate" style="padding:8px 12px;font-size:14px">重新定位</button>${S.area&&near.q!==S.area?`<button class="btn line" id="use-area" style="padding:8px 12px;font-size:14px">改用「${esc(S.area)}」</button>`:""}
-    <button class="btn line" id="to-dish" style="padding:8px 12px;font-size:14px">改看菜色</button></div></div>`;
+    <div class="row"><button class="btn line" id="relocate" style="padding:8px 12px;font-size:14px">重新定位</button>${S.area&&near.q!==S.area?`<button class="btn line" id="use-area" style="padding:8px 12px;font-size:14px">改用「${esc(S.area)}」</button>`:""}</div></div>`;
   if(near.status!=="error")return `<div class="card" style="align-items:center;text-align:center;gap:10px">
     <div class="plate" aria-hidden="true">${icon({f:"飯"})}</div>
     <h2 style="margin:0">先看看你在哪裡</h2>
     <p class="msg" style="margin:0">${busy?esc(near.msg):"準備定位…"}</p>
     <p class="small" style="margin:0">知道位置之後，才從附近真的有開的店裡挑。手機問要不要分享位置時，請選允許。</p></div>`;
+  if(near.stage==="places")return `<div class="card" style="gap:10px;padding:14px 16px">
+    <span style="font-family:var(--display)">${near.how==="area"?`找到「${esc(near.q)}」了`:"找到你的位置了"}，但查不到附近的店</span>
+    <p class="small" style="color:var(--junk);margin:0">${esc(near.msg)}</p>
+    <p class="small" style="margin:0">還是可以先挑菜，決定之後會用 Google 地圖幫你找附近有賣的店。</p>
+    <div class="row"><button class="btn line" id="retry-places" style="padding:8px 12px;font-size:14px">再查一次</button><button class="btn line" id="locate" style="padding:8px 12px;font-size:14px">重新定位</button></div></div>`;
   return `<div class="card">
     <h2>還不知道你在哪裡</h2>
     <p class="msg" style="color:var(--junk);margin:0">${esc(near.msg)}</p>
     <button class="btn primary" id="locate">再定位一次</button>
     <label class="f">或直接輸入你現在在哪<span class="row" style="flex-wrap:nowrap"><input type="text" id="where-q" placeholder="例：台北車站、公司地址" value="${esc(near.q||S.area)}" style="flex:1"><button class="btn ghost" id="where-go" style="padding:8px 14px">找</button></span></label>
     <p class="small" style="margin:0">${key?"用 Google 地圖查附近的店。":"用免費的 OpenStreetMap 查附近的店；到「喜好」填入 Google 金鑰，店家會更齊全、還有評分。"}</p>
-    <button class="btn line" id="to-dish">先不管位置，推一道菜就好</button></div>`}
+    <button class="btn line" id="to-dish">先不管位置，直接挑菜</button></div>`}
 function placeHero(a,alts){
   const price=a.price?"$".repeat(a.price):"";
   return `<article class="card hero" aria-live="polite">
@@ -785,10 +1033,10 @@ function placeHero(a,alts){
   </article>`+(alts.length?`<div><h3 style="margin-bottom:8px">或者這幾家</h3><div class="alts">${alts.map((d,i)=>`<button class="alt" data-palt="${i+1}"><span class="mini" aria-hidden="true">${icon(d)}</span><b>${esc(d.n)}</b><span class="meta">${meter(d.h)}</span><span class="small">${placeLabel(d)} · ${fmtDist(d.dist)}${d.rating?" · ★"+d.rating:""}</span></button>`).join("")}</div></div>`:"")}
 function bindNearby(){
   const on=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
-  on("#locate",()=>findNearby("gps"));on("#relocate",()=>findNearby("gps"));on("#use-area",()=>findNearby("area"));
+  on("#locate",()=>findNearby("gps"));on("#retry-places",()=>{LS(NEARKEY,null);findNearby(near.how||"gps",{pos:near.pos,q:near.q})});on("#relocate",()=>findNearby("gps"));on("#use-area",()=>findNearby("area"));
   const wq=$("#where-q"),go=()=>{const q=wq.value.trim();if(q)findNearby("area",{q})};
   on("#where-go",go);if(wq)wq.onkeydown=e=>{if(e.key==="Enter")go()};
-  on("#to-dish",()=>{outSrc="dish";picks=[];render()});on("#to-near",()=>{outSrc="near";if(near.status==="ready")render();else{nearTried=true;findNearby("gps",{auto:true})}});
+  on("#to-dish",()=>{skipLoc=true;picks=[];render()});on("#to-near",()=>{outSrc="near";if(near.status==="ready")render();else{nearTried=true;findNearby("gps",{auto:true})}});
   const rg=document.querySelector('[data-group="radius"]');
   if(rg)rg.onclick=e=>{const b=e.target.closest("button");if(!b)return;S.radius=+b.dataset.v;commit();findNearby(near.how||"gps",{q:near.q})};
   const a=placePicks[0];if(!a)return;
@@ -820,10 +1068,869 @@ async function importFavs(file){
   if(near.places.length)near.places.forEach(p=>p.fav=isFav(p));
   return {added,total:got.length}}
 
+/* ---------- menu helper: paste a shop's menu, get a combination that fits budget and health ---------- */
+const MENU_KEY="whatToEat.menus";
+let MENUS={};try{MENUS=JSON.parse(localStorage.getItem(MENU_KEY)||"{}")||{}}catch(e){MENUS={}}
+function saveMenus(){try{const ks=Object.keys(MENUS);if(ks.length>60)ks.sort((a,b)=>MENUS[a].at-MENUS[b].at).slice(0,ks.length-60).forEach(k=>delete MENUS[k]);localStorage.setItem(MENU_KEY,JSON.stringify(MENUS))}catch(e){}}
+const ROLE_RX=[
+ ["drink",/茶|荼|飲|咖啡|拿鐵|美式|奶昔|果汁|汁$|可樂|雪碧|汽水|豆漿|米漿|紅茶|綠茶|奶茶|養樂多|啤酒|酒|coffee|latte|tea|juice|cola/i],
+ ["dessert",/甜點|蛋糕|布丁|冰淇淋|聖代|豆花|仙草|剉冰|湯圓|鬆餅|蛋塔|甜湯|酪|pudding|cake|ice ?cream|waffle|dessert|tiramisu/i],
+ ["side",/薯餅|薯條|雞塊|滷蛋|荷包蛋|茶葉蛋|溏心蛋|豆干|小菜|皮蛋豆腐|泡菜|黑白切|貢丸|甜不辣|米血|鴨血|花生|滷豆腐|油豆腐|海帶結|洋蔥圈|雞米花/],
+ ["soup",/湯|羹/],
+ ["veg",/青菜|燙|蔬|沙拉|高麗菜|地瓜葉|空心菜|a菜|小白菜|大陸妹|菠菜|花椰|筍|涼拌|海帶|木耳|秋葵|四季豆|茄子|豆苗|生菜|salad/i],
+ ["main",/飯|麵|粥|丼|便當|套餐|定食|餐$|堡|披薩|pizza|捲|餃|鍋貼|河粉|米粉|粄條|冬粉|烏龍|拉麵|義大利麵|燉飯|炒|排|腿|雞|牛|豬|羊|魚|蝦|鍋|包$|餅|三明治|吐司|貝果|墨西哥|塔可|咖哩|pasta|burger|rice|noodle/i],
+ ["side",/滷蛋|蛋|豆干|豆腐|小菜|皮蛋|薯條|雞塊|花生|泡菜|黑白切|滷味|貢丸|甜不辣|米血|鴨血|丸/],
+];
+/* "牛肉麵 小120 大150", "燙青菜…40元", "滷蛋 $15", "NT$90 雞腿飯" → items with prices */
+/* size words before a price: 中碗 $89 / 大杯 60 / 小 120 */
+const SIZE_W="(迷你碗|超大碗|特大碗|肉大碗|飯大碗|小碗|中碗|大碗|MEGA|Mega|迷你|小份|中份|大份|小杯|中杯|大杯|特大杯|特大|單點|小|中|大|單|雙|XL|[SMLsml])";
+const COL_W=/特大杯|中杯|大杯|小杯|吐司|漢堡|丹麥|厚片|蛋餅|河粉|單點|套餐|一般|加大|特大|小|中|大|冰|熱|S|M|L/g;
+function colHeader(line){
+  if(/\d{2}/.test(line))return null;
+  const out=[];
+  for(const part of line.split(/\S*類|品名|品項|價格|名稱/)){const w=part.match(COL_W)||[];
+    const rest=part.replace(COL_W,"").replace(/[\s:：/、,，()（）|]/g,"");
+    if(w.length>=2&&w.length<=3&&rest.length<=1)out.push(w)}
+  // a header the reader garbled ("而名口 小大口人名小大"): size letters standing together still count
+  if(!out.length){const seq=line.match(/[小中大](?:\s*[小中大]){1,2}/g);if(seq)for(const q of seq){const w=q.replace(/\s/g,"").split("");if(new Set(w).size===w.length)out.push(w)}}
+  return out.length?out:null}
+function parseMenu(txt){
+  const out=[],seen=new Set(),hdr={};
+  const add=(n,pr)=>{n=n.replace(/^[\s\d]+[.、)）]\s*/,"").replace(/[.．·•・‧…⋯_]{2,}|\s[.．·•・‧…⋯_]+(?=\s|$)/g," ").replace(/[\s:：.．…·•・‧⋯_\-—=＝|｜~～]+$/,"").replace(/^[\s:：\-—•・*★☆]+/,"").trim();
+    if(/^0\d/.test(String(pr).trim()))return;   // 002280: an order number, not a price
+    pr=+pr;if(!n||n.length<2||!(/[\u3400-\u9fff]/.test(n)||/[A-Za-z]{3}/.test(n))||n.length>24||!(pr>=5&&pr<=5000)||/^(價格|價錢|售價|元|nt|總計|合計|小計|電話|地址|營業)/i.test(n))return;
+    out.push({n,p:pr})};
+  const addUnit=(n,pr)=>{n=n.replace(/[\s:：.．…·•・‧⋯_\-—=＝|｜~～]+$/,"").trim();pr=+pr;if(!n||n.length>8||/[\/／]/.test(n)||!(pr>=3&&pr<20))return;out.push({n,p:pr,u:1})};
+  const norm=String(txt).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\r/g,"").replace(/＄/g,"$");
+  for(let line of norm.split(/\n|；|;|、(?=\D*\d)|，(?=\D*\d)|,(?=\D*\d)/)){
+    line=line.trim().replace(/^\d{1,2}\s*[.、)）]\s*/,"").replace(/^[A-Za-z]{1,2}-?\d{1,3}\.?\s+(?=\D)/,"");if(!line)continue;
+    {const h=colHeader(line);if(h){for(const w of h)hdr[w.length]=w;continue}}
+    // 酸辣湯 35 (大)70 → normal and big size
+    line=line.replace(/^(.*?[^\d小中\s])\s*(\d{2,4})\s*(?:元)?\s*[(（]?\s*大\s*[)）]?\s*(\d{2,4})\s*(?:元)?$/,"$1 $2 大$3");
+    // counts belong to the name, not the price: 水餃 10 顆 70 → "水餃 １０顆" 70
+    line=line.replace(/(\d{1,3})\s*(顆|個|入|片|粒|隻|支|串|塊|兩|公克|克|g|ml|cc|吋|寸|人份|份)(?![\d])/gi,(m,n,u)=>n.replace(/\d/g,d=>String.fromCharCode(d.charCodeAt(0)+0xFEE0))+u);
+    // sizes on one line: 牛肉麵 小120 大150 / 紅茶 M25 L30
+    // 牛丼 $89 迷你碗69 大碗129: the price without a size word is the usual size
+    {const m0=line.match(new RegExp(String.raw`^(\D*?[\u3400-\u9fffA-Za-z)）])\s*[$＄]?\s*(\d{2,4})\s+(?=`+SIZE_W+String.raw`\s*[$＄]?\s*\d)`));
+      if(m0&&!new RegExp(SIZE_W+String.raw`\s*$`).test(m0[1])){const rest=line.slice(m0[0].length);if(m0[1].length>2&&new RegExp(SIZE_W).test(rest))m0[1]=m0[1].replace(/[小中大]$/,"");const u=/碗/.test(rest)?"中碗":/杯/.test(rest)?"中杯":"中";if(!new RegExp(u+String.raw`\s*[$＄]?\s*\d`).test(rest))line=`${m0[1]} ${u}${m0[2]} ${rest}`}}
+    const sz=[...line.matchAll(new RegExp(SIZE_W+String.raw`\s*\$?\s*(\d{2,4})`,"g"))];
+    const base=line.replace(new RegExp(SIZE_W+String.raw`\s*\$?\s*\d{2,4}.*$`),"").trim();
+    if(sz.length>=2&&base&&!/\d/.test(base)){
+      const bowl=sz.some(m=>/碗/.test(m[1]))?"碗":sz.some(m=>/杯/.test(m[1]))?"杯":"";
+      // a tiny "$" read as a digit: 599 among 99–189 is really 99
+      const ps=sz.map(m=>+m[2]).sort((a,b)=>a-b),med=ps[ps.length>>1];
+      for(const m of sz){let v=+m[2];if((v>=1000||v>med*2.5)&&String(v).length>=3){const w=+String(v).slice(1);if(w>=med/3&&w<=med*2.5)v=w}
+        const lab=bowl&&/^[小中大]$/.test(m[1])?m[1]+bowl:m[1].toUpperCase();
+        // only 中 and 大: 中 is the usual size, written without a label (as with two unlabeled prices)
+        const plain=!bowl&&sz.length===2&&sz[0][1]==="中"&&sz[1][1]==="大"&&lab==="中";add(plain?base:`${base}（${lab}）`,v)}continue}
+    // two or three prices after one name, no labels: columns 小 / 大 (or 小 / 中 / 大)
+    // (a size mark printed as a little picture comes out as one or two stray letters between the prices: 95元 四 125元)
+    const cols=line.match(/^(\D*?[^\d\s.．·•・‧…⋯_\-—=])[\s.．·•・‧…⋯_\-—=]*(\d{2,4})\s*元?\s*[^\d\s]{0,2}\s*(\d{2,4})\s*元?(?:\s*[^\d\s]{0,2}\s*(\d{2,4})\s*元?)?\s*$/);
+    if(cols){const v=[cols[2],cols[3],cols[4]].filter(Boolean).map(Number);
+      // a size mark read as a digit: 195 / 125 is really 95 / 125
+      if(v[0]>v[1]&&String(v[0]).length>=3&&+String(v[0]).slice(1)<v[1])v[0]=+String(v[0]).slice(1);
+      if(v.length===2&&v[0]<100&&v[1]>=100&&v[0]+100<v[1]+1&&v[0]+100>=v[1]*0.7)v[0]+=100;
+      const lab=hdr[v.length]||(v.length===3?["小","中","大"]:null);
+      if(lab||v.every((x,i)=>!i||x>v[i-1])){const nm=cols[1].trim().replace(/[\s(（]+[^\s]{0,2}$/,"").trim()||cols[1].trim();
+        v.forEach((x,i)=>add(lab?`${nm}（${lab[i]}）`:i?`${nm}（大）`:nm,x));continue}}
+    // several "name price" pairs on one line: 滷肉飯25 雞肉飯35 貢丸湯30
+    const pairs=[...line.matchAll(/([^\d$、，,]{1,24}?)\s*(?:NT\$?|\$)?\s*(\d{2,4})\s*(?:元|塊)?(?=\s|$)/gi)];
+    if(pairs.length>=2){for(const q of pairs)add(q[1],q[2]);continue}
+    let m=line.match(/^(.*?\D)\s*(?:NT\$?|\$)?\s*(\d{2,4})\s*(?:元|塊|起)?\s*$/i);
+    if(m){add(m[1],m[2]);continue}
+    m=line.match(/^(?:NT\$?|\$)?\s*(\d{2,4})\s*(?:元)?\s+(\D.*)$/i);if(m){add(m[2],m[1]);continue}
+    // per piece (鍋貼 7 / 水餃 7.5): kept only if it turns out to be dumplings
+    m=line.match(/^(.*?[^\d.])\s*(\d{1,2}(?:\.\d)?)\s*(?:元)?\s*$/);if(m)addUnit(m[1],m[2])}
+  // a menu that writes prices as "$70": when one comes out as 270 / 2430 the "$" was read as a digit
+  const dollar=(norm.match(/[$＄]\s*\d{2,4}/g)||[]).length;
+  if(dollar>=3){const ps=out.filter(x=>!x.u).map(x=>x.p).sort((a,b)=>a-b),med=ps[ps.length>>1]||0;
+    for(const x of out){if(x.u||!med||x.p<=med*3||new RegExp(String.raw`[$]\s*`+x.p+String.raw`(?!\d)`).test(norm))continue;const s0=String(x.p);
+      for(const k of [1,2]){const v=+s0.slice(k);if(s0.length-k>=2&&/^[2458]/.test(s0)&&v>=10&&v<=med*2.5){x.p=v;break}}}}
+  // a size price that came out with an extra digit in front ("$" read as 1 or 3): 套餐 170 / 套餐（大） 1250 is really 250
+  for(const x of out){if(x.u||x.p<1000)continue;const b=x.n.replace(/（[^（）]*）$/,"");if(b===x.n)continue;
+    const lo=out.filter(y=>y!==x&&!y.u&&y.n.replace(/（[^（）]*）$/,"")===b&&y.p<1000).map(y=>y.p);if(!lo.length)continue;
+    const v=+String(x.p).slice(1),p0=Math.min(...lo);if(v>p0&&v<=p0*2.2)x.p=v}
+  // the same flavour under different kinds only becomes distinct after dumplings()
+  return dumplings(out).filter(x=>{const k=x.n+"|"+x.p;if(seen.has(k))return false;seen.add(k);return true}).slice(0,120)}
+/* dumpling shops list a kind once and the flavours under it:
+     高麗菜 7 / 鍋貼 韭菜 7 / 泡菜 7.5   酸辣湯餃 高麗菜 90  泡菜 95
+   → 鍋貼（高麗菜）… ; per-piece prices become 6 / 10 / 15 pieces */
+const FILL_RX=/^(.{0,4}?(?:鍋貼|水餃|湯餃|蒸餃|煎餃|餛飩|抄手|湯包|小籠包|包子|燒賣))(.*)$/;
+const FLAVOR_RX=/^(高麗菜|韭菜|韭黃|泡菜|玉米|鮮蝦|蝦仁|鮮肉|豬肉|牛肉|雞肉|羊肉|干貝|素食|蔬菜|白菜|芹菜|香菇|咖哩|原味|麻辣|辣味|蟹黃|絲瓜|蔥肉|三鮮|鮮菇|花枝|起司|酸菜|鮮魚|菠菜|香辣|蝦|肉)$/;
+function dumplings(list){
+  // blocks: a kind (鍋貼) and the flavours listed with it; the kind's name usually sits on the middle row of its block
+  let cur=null,pending=[];
+  const res=[],blocks=[];
+  const start=lb=>{const b={label:lb,items:[],before:0,at:-1};blocks.push(b);return b};
+  for(const it0 of list){const it={...it0};const nm=it.n.replace(/^[(（][^)）]*[)）]\s*/,"").replace(/\s+/g,"");
+    const m=nm.match(FILL_RX);
+    if(m&&FLAVOR_RX.test(m[2])){
+      if(!cur||cur.label!==m[1]){
+        // the last block took more rows after its name than before it: the extra rows belong to this block
+        if(cur&&cur.before>0){const after=cur.items.slice(cur.at+1),extra=after.slice(cur.before);
+          if(extra.length){cur.items.splice(cur.at+1+cur.before);pending=extra.concat(pending)}}
+        cur=start(m[1])}
+      for(const q of pending)cur.items.push(q);cur.before+=pending.length;pending=[];
+      it.f=m[2];cur.at=cur.items.length;cur.items.push(it)}
+    else if(FLAVOR_RX.test(nm)){it.f=nm;
+      if(cur&&!cur.items.some(q=>q.f===nm))cur.items.push(it);
+      else{if(cur||pending.some(q=>q.f===nm)){cur=null;pending=[]}pending.push(it)}}
+    else{cur=null;pending=[]}
+    res.push(it)}
+  for(const b of blocks){const unit=b.items.filter(q=>q.u).length*2>=b.items.length;
+    for(const q of b.items){if(!!q.u!==unit){q.drop=1;continue}q.n=b.label+"（"+q.f+"）"}}
+  // a kind written top to bottom, one letter per row (生／鮮／水／餃): rows look like "生高麗菜 120", "鮮韭菜 120"
+  for(let i=0;i<res.length;){let j=i;const pre=[];
+    while(j<res.length&&!res[j].u&&!blocks.some(b=>b.items.includes(res[j]))){const mm=res[j].n.replace(/\s+/g,"").match(/^(.{0,5}?)(高麗菜|韭菜|韭黃|泡菜|玉米|鮮蝦|蝦仁|鮮肉|豬肉|牛肉|雞肉|干貝|素食|白菜|香菇|咖哩|三鮮|蝦)$/);if(!mm)break;pre.push(mm);j++}
+    if(j-i>=3){const lb=pre.map(x=>(x[1].match(/[\u3400-\u9fff]/g)||[]).join("")).join("").replace(/^(.*?(?:餃|鍋貼|包|燒賣)).*$/,"$1").replace(/^(?:生.*)?水?餃$/,"生鮮水餃").replace(/^冷.*水?餃$/,"冷凍水餃");
+      if(/餃|鍋貼|包|燒賣/.test(lb))for(let k=i;k<j;k++)res[k].n=lb+"（"+pre[k-i][2]+"）";i=j}else i=j+1}
+  const out=[];
+  for(const it of res){if(it.drop)continue;const {f,...x}=it;
+    if(!x.u){out.push(x);continue}
+    if(!/鍋貼|餃|包|燒賣/.test(x.n))continue;
+    const per=x.p;for(const [k,alt] of [[10,0],[6,1],[15,1]]){const y={n:`${x.n}（${k}顆）`,p:Math.round(per*k),per};if(alt)y.alt=1;out.push(y)}}
+  return out}
+function itemRole(n){if(/生鮮|冷凍|外帶包|盒裝/.test(n))return "takeout";if((/(湯|羹)(（.）)?$/.test(n)&&!/湯麵|湯包/.test(n))||/soup/i.test(n))return "soup";
+  if(/^(白飯|白米飯|飯|加飯|加麵|麵)(（[^（）]*）)?$/.test(n))return "side";
+  if(/鍋貼|餃|抄手|餛飩|燒賣|湯包|小籠包/.test(n)||/(丼|飯|麵|便當|套餐|定食|咖哩|堡|粥|拼盤|燉飯|拉麵)(（[^（）]*）)*$/.test(n))return "main";for(const[r,rx]of ROLE_RX)if(rx.test(n))return r;return "main"}
+function itemHealth(it){const n=it.n;let h=3;
+  if(/炸|酥|排(?!骨湯)|雞塊|薯條|鹽酥|天婦羅|可樂餅|甜不辣/.test(n))h-=2;
+  if(/奶油|起司|乳酪|焗|培根|五花|肥|滷肉|爌肉|控肉|香腸/.test(n))h-=1;
+  if(/燙|蒸|清燉|清蒸|水煮|涼拌|沙拉|蔬|青菜|豆腐|雞胸|舒肥|味噌湯|蛋花湯/.test(n))h+=1;
+  if(it.role==="veg")h+=1;
+  if(it.role==="drink")h=/無糖|美式|黑咖啡|綠茶|烏龍|水$|豆漿/.test(n)?4:2;
+  if(it.role==="dessert")h=2;
+  return Math.max(1,Math.min(5,h))}
+function menuItems(list){return list.map(it=>{const x={...it,role:itemRole(it.n)};x.h=itemHealth(x);return x})}
+/* pick a combination: one main per person, vegetables when possible, maybe a soup/side/drink, inside the budget */
+function planCombo(items,budget,people,A=eatScale()){
+  const by=r=>items.map((x,i)=>({...x,i})).filter(x=>x.role===r);
+  const mains=by("main"),vegs=by("veg"),soups=by("soup"),sides=by("side"),drinks=by("drink");
+  if(!mains.length)return null;
+  const g=junkGuard(),lean=S.goal==="lean",muscle=S.goal==="muscle";
+  const w=x=>{let v=(lean?0.2+x.h*0.4:0.5+x.h*0.25)*(g.on&&x.h<=2?0.3:1);
+    if(muscle&&/雞|牛|魚|蛋|豬|蝦|豆腐/.test(x.n))v*=1.4;
+    for(const c of S.likes)if(CUISINES[c]&&x.n.includes(CUISINES[c].slice(0,2)))v*=1.2;
+    return v*(0.6+Math.random()*0.8)};
+  const pickW=(arr,maxP,avoid=new Set())=>{const ok=arr.filter(x=>x.p<=maxP&&!avoid.has(x.i));if(!ok.length)return null;
+    const ws=ok.map(w);let r=Math.random()*ws.reduce((a,b)=>a+b,0);for(let k=0;k<ok.length;k++){r-=ws[k];if(r<=0)return ok[k]}return ok[ok.length-1]};
+  let best=null;
+  for(let t=0;t<40;t++){
+    const chosen=[],used=new Set();let left=budget;
+    const usual=x=>{const b=x.n.replace(/（[^（）]*）$/,"");const g=mains.filter(y=>y.n.replace(/（[^（）]*）$/,"")===b);
+      if(g.length<3)return true;const d=g.find(y=>/（(中碗|中|M|中份|中杯)）$/.test(y.n))||g.slice().sort((a,b)=>a.p-b.p)[g.length>>1];return d===x};
+    const mainPick=mains.filter(x=>!x.alt&&usual(x));
+    for(let k=0;k<people;k++){const m=pickW(mainPick,left,used)||pickW(mainPick,left);if(!m)break;chosen.push(m);used.add(m.i);left-=m.p}
+    if(chosen.length<people)continue;
+    // same dish in sizes (小/大): big eaters get the big one, small appetites the small one
+    for(let k=0;k<chosen.length;k++){const m=chosen[k],base=m.n.replace(/（[^（）]*）$/,"");const sizes=mains.filter(x=>x.n.replace(/（[^（）]*）$/,"")===base);
+      if(sizes.length>1){const sorted=sizes.slice().sort((a,b)=>a.p-b.p);
+        let u=sorted.indexOf(m);if(sizes.length>2){const d=sorted.findIndex(x=>/（(中碗|中|M|中份|中杯)）$/.test(x.n));if(d>=0)u=d}
+        const step=A>1.4?2:A>1.15?1:A<0.85?-1:0;
+        const want=sizes.length>2?sorted[Math.max(0,Math.min(sorted.length-1,u+step))]:A>1.15?sorted[sorted.length-1]:A<0.85?sorted[0]:m;
+        if(want!==m&&want.p-m.p<=left){used.delete(m.i);used.add(want.i);left-=want.p-m.p;chosen[k]=want}}}
+    const vegN=A<0.75?(people>1?1:Math.random()<0.6?1:0):Math.ceil(people/2);for(let k=0;k<vegN;k++){const v=pickW(vegs,left,used);if(v){chosen.push(v);used.add(v.i);left-=v.p}}
+    if(left>0&&A>=0.8){const so=pickW(soups,left,used);if(so&&Math.random()<(A>1.15?0.9:0.6)){chosen.push(so);used.add(so.i);left-=so.p}}
+    if(left>0&&(muscle||A>1.15)){const sd=pickW(sides.filter(x=>muscle?/蛋|豆|雞/.test(x.n):true),left,used);if(sd){chosen.push(sd);used.add(sd.i);left-=sd.p}}
+    if(left>0&&A>1.4){const sd=pickW(sides,left,used);if(sd){chosen.push(sd);used.add(sd.i);left-=sd.p}}
+    if(left>0&&A>=0.8&&Math.random()<0.4){const dk=pickW(drinks.filter(x=>x.h>=4),left,used);if(dk){chosen.push(dk);used.add(dk.i);left-=dk.p}}
+    const total=budget-left;
+    const hs=chosen.reduce((a,x)=>a+x.h,0)/chosen.length;
+    const target=budget*Math.min(0.95,0.45+0.4*A);  // small appetite → spend less, big → use more of the budget
+    const sc=hs*2+(chosen.some(x=>x.role==="veg")?2:0)-2*Math.abs(target-total)/Math.max(budget,1)+Math.random();
+    if(!best||sc>best.sc)best={sc,idx:chosen.map(x=>x.i)}}
+  return best?best.idx:null}
+/* menu photos: one tap to Google image search, then the phone reads the picture (Android app: ML Kit, on the phone) */
+function menuSearchUrl(c){const nm=c.place?c.place.n:c.name;const where=c.place&&c.place.addr?" "+c.place.addr.replace(/\d.*$/,"").slice(0,10):near.how==="area"&&near.q?" "+near.q:"";
+  return "https://www.google.com/search?tbm=isch&q="+encodeURIComponent((nm||"")+" 菜單"+where)}
+const OCR=()=>NATIVE&&window.Capacitor.Plugins&&window.Capacitor.Plugins.MenuOcr;
+/* shrink big photos first: faster to read and less memory */
+function imageToJpeg(file,max=2000){return new Promise((ok,bad)=>{const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const cv=document.createElement("canvas");
+    cv.width=Math.round(img.naturalWidth*k);cv.height=Math.round(img.naturalHeight*k);cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+    URL.revokeObjectURL(url);ok(cv.toDataURL("image/jpeg",0.9))};
+  img.onerror=()=>{URL.revokeObjectURL(url);bad(new Error("bad_image"))};img.src=url})}
+/* frame just the menu before reading it: drag a box, pull its corners, or take the whole picture */
+function cropImage(file,max=2000){return new Promise((ok,bad)=>{const url=URL.createObjectURL(file),img=new Image();
+  img.onerror=()=>{URL.revokeObjectURL(url);bad(new Error("bad_image"))};
+  img.onload=()=>{const W=img.naturalWidth,H=img.naturalHeight,ov=document.createElement("div");ov.className="crop";
+    ov.innerHTML=`<p class="crop-tip">框出要辨識的菜單範圍：在照片上拖一個框，或拉四個角調整。只框菜單、不要框到桌子和招牌，會認得比較準。</p>
+      <div class="crop-stage"><img alt="菜單照片"><div class="crop-box"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div>
+      <div class="crop-bar"><button type="button" class="btn line" data-a="cancel">取消</button><button type="button" class="btn line" data-a="all">用整張</button><button type="button" class="btn primary" data-a="ok">用框起來的</button></div>`;
+    document.body.appendChild(ov);
+    const stage=ov.querySelector(".crop-stage"),box=ov.querySelector(".crop-box");ov.querySelector("img").src=url;
+    let r={x:0.03,y:0.03,w:0.94,h:0.94},drag=null;
+    const cl=v=>Math.max(0,Math.min(1,v)),MIN=0.06;
+    const draw=()=>{box.style.left=r.x*100+"%";box.style.top=r.y*100+"%";box.style.width=r.w*100+"%";box.style.height=r.h*100+"%"};draw();
+    const at=e=>{const b=stage.getBoundingClientRect();return [cl((e.clientX-b.left)/b.width),cl((e.clientY-b.top)/b.height)]};
+    // a finger is not precise: near a corner grabs the corner, near a side grabs the side
+    const grab=e=>{const b=stage.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;
+      const X0=r.x*b.width,X1=(r.x+r.w)*b.width,Y0=r.y*b.height,Y1=(r.y+r.h)*b.height,C=32,E=20;
+      let best=null,bd=C;for(const [h,cx,cy] of [["nw",X0,Y0],["ne",X1,Y0],["sw",X0,Y1],["se",X1,Y1]]){const d=Math.hypot(x-cx,y-cy);if(d<bd){bd=d;best=h}}
+      if(best)return best;const inX=x>X0-E&&x<X1+E,inY=y>Y0-E&&y<Y1+E;
+      if(inX&&Math.abs(y-Y0)<E)return "n";if(inX&&Math.abs(y-Y1)<E)return "s";if(inY&&Math.abs(x-X0)<E)return "w";if(inY&&Math.abs(x-X1)<E)return "e";
+      return x>X0&&x<X1&&y>Y0&&y<Y1?"move":"new"};
+    stage.addEventListener("pointerdown",e=>{const [px,py]=at(e);
+      drag={h:grab(e),px,py,r0:{...r}};try{stage.setPointerCapture(e.pointerId)}catch(x){}e.preventDefault()});
+    stage.addEventListener("pointermove",e=>{if(!drag)return;const [px,py]=at(e),r0=drag.r0,dx=px-drag.px,dy=py-drag.py;
+      let x0=r0.x,y0=r0.y,x1=r0.x+r0.w,y1=r0.y+r0.h;
+      if(drag.h==="move"){const mx=Math.max(-x0,Math.min(1-x1,dx)),my=Math.max(-y0,Math.min(1-y1,dy));x0+=mx;x1+=mx;y0+=my;y1+=my}
+      else if(drag.h==="new"){x0=Math.min(drag.px,px);x1=Math.max(drag.px,px);y0=Math.min(drag.py,py);y1=Math.max(drag.py,py)}
+      else{if(drag.h.includes("w"))x0=Math.min(x1-MIN,cl(x0+dx));if(drag.h.includes("e"))x1=Math.max(x0+MIN,cl(x1+dx));
+        if(drag.h.includes("n"))y0=Math.min(y1-MIN,cl(y0+dy));if(drag.h.includes("s"))y1=Math.max(y0+MIN,cl(y1+dy))}
+      r={x:x0,y:y0,w:x1-x0,h:y1-y0};draw()});
+    const end=()=>{if(drag&&(r.w<MIN||r.h<MIN)){r=drag.r0;draw()}drag=null};
+    stage.addEventListener("pointerup",end);stage.addEventListener("pointercancel",end);
+    ov.querySelector(".crop-bar").onclick=e=>{const a=e.target.closest("button");if(!a)return;
+      const done=v=>{ov.remove();URL.revokeObjectURL(url);ok(v)};
+      if(a.dataset.a==="cancel")return done(null);
+      const q=a.dataset.a==="all"?{x:0,y:0,w:1,h:1}:r,sx=Math.round(q.x*W),sy=Math.round(q.y*H),sw=Math.max(1,Math.round(q.w*W)),sh=Math.max(1,Math.round(q.h*H));
+      const k=Math.min(1,max/Math.max(sw,sh)),cv=document.createElement("canvas");cv.width=Math.round(sw*k);cv.height=Math.round(sh*k);
+      cv.getContext("2d").drawImage(img,sx,sy,sw,sh,0,0,cv.width,cv.height);done(cv.toDataURL("image/jpeg",0.9))}};
+  img.src=url})}
+/* misreadings the person fixed by hand: the next photo gets them fixed already */
+const FIX_KEY="whatToEat.ocrFix";
+let OCR_LEARN={};try{OCR_LEARN=JSON.parse(localStorage.getItem(FIX_KEY)||"{}")||{}}catch(e){OCR_LEARN={}}
+function saveLearned(){try{const ks=Object.keys(OCR_LEARN);if(ks.length>300)ks.sort((a,b)=>OCR_LEARN[a].at-OCR_LEARN[b].at).slice(0,ks.length-300).forEach(k=>delete OCR_LEARN[k]);localStorage.setItem(FIX_KEY,JSON.stringify(OCR_LEARN))}catch(e){}}
+function applyLearned(t){const ks=Object.keys(OCR_LEARN).sort((a,b)=>b.length-a.length);if(!ks.length)return String(t);
+  const rx=k=>new RegExp([...k].map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("[ \\t]*"),"g");
+  let out=String(t);for(const k of ks)out=out.replace(rx(k),OCR_LEARN[k].to);return out}
+function lcsRatio(a,b){if(!a.length||!b.length)return 0;let prev=new Array(b.length+1).fill(0);
+  for(let i=1;i<=a.length;i++){const cur=[0];for(let j=1;j<=b.length;j++)cur[j]=a[i-1]===b[j-1]?prev[j-1]+1:Math.max(prev[j],cur[j-1]);prev=cur}
+  return 2*prev[b.length]/(a.length+b.length)}
+/* compare what was read with what the person typed over it: each changed name gives one fix (wrong → right, with a letter of context on each side) */
+function learnFixes(before,after){
+  const name=l=>l.replace(/\s+/g,"").replace(/[$＄]?\d+(\.\d+)?元?/g,"|");
+  const A=String(before).split("\n").map(name).filter(x=>/[\u3400-\u9fff]/.test(x)),B=String(after).split("\n").map(name).filter(x=>/[\u3400-\u9fff]/.test(x));
+  const As=new Set(A),Bs=new Set(B),got=[];
+  for(const b of Bs){if(As.has(b))continue;
+    let best=null,bs=0;for(const a of A){if(Bs.has(a))continue;const v=lcsRatio(a,b);if(v>bs){bs=v;best=a}}
+    if(!best||bs<0.6)continue;
+    let i=0;while(i<best.length&&i<b.length&&best[i]===b[i])i++;
+    let j=0;while(j<best.length-i&&j<b.length-i&&best[best.length-1-j]===b[b.length-1-j])j++;
+    const L=i>0&&best[i-1]!=="|"?best[i-1]:"",R=j>0&&best[best.length-j]!=="|"?best[best.length-j]:"";
+    const wm=best.slice(i,best.length-j),rm=b.slice(i,b.length-j);
+    if(wm.length>3||rm.length>3||Math.abs(wm.length-rm.length)>1)continue;   // a rewritten name is a choice, not a misreading
+    const w=L+wm+R,r=L+rm+R;
+    if(w===r||w.length<2||r.length<2||w.length>10||r.length>12||/[|]/.test(w+r)||!/[\u3400-\u9fffA-Za-z]/.test(w)||r.includes(w))continue;
+    OCR_LEARN[w]={to:r,at:Date.now()};got.push([w,r])}
+  if(got.length)saveLearned();return got}
+/*OCR-BEGIN*/
+/* words found on Taiwanese menus: a stretch of read text that is one letter away from exactly one of them (and is not itself part of one) is that word misread: 秋藝牛丼 → 秋葵牛丼, 半熱蛋 → 半熟蛋 */
+const MENU_WORDS="滷肉飯 魯肉飯 雞肉飯 爌肉飯 控肉飯 焢肉飯 排骨飯 雞腿飯 雞排飯 魚排飯 豬排飯 燒肉飯 叉燒飯 燒臘飯 三寶飯 油雞飯 鴨肉飯 豬腳飯 香腸飯 咖哩飯 蛋包飯 炒飯 蛋炒飯 蝦仁炒飯 鮭魚炒飯 牛肉炒飯 肉絲炒飯 揚州炒飯 什錦炒飯 泡菜炒飯 燴飯 牛肉燴飯 海鮮燴飯 雞絲飯 筒仔米糕 米糕 油飯 便當 雞腿便當 排骨便當 控肉便當 魚排便當 素食便當 燒肉便當 招牌便當 白飯 飯 加飯 牛肉麵 紅燒牛肉麵 清燉牛肉麵 番茄牛肉麵 麻辣牛肉麵 牛肉湯麵 牛雜麵 半筋半肉麵 陽春麵 乾麵 乾拌麵 麻醬麵 炸醬麵 雙醬麵 酸辣麵 擔仔麵 切仔麵 意麵 鍋燒意麵 鍋燒麵 餛飩麵 榨菜肉絲麵 肉絲麵 紅油肉絲麵 肉燥麵 蔥油拌麵 涼麵 麻醬涼麵 刀削麵 刀切麵 拉麵 豚骨拉麵 味噌拉麵 醬油拉麵 叉燒拉麵 沾麵 烏龍麵 咖哩烏龍麵 炒烏龍 炒麵 炒米粉 米粉湯 米粉 粄條 冬粉 河粉 越南河粉 麵線 大腸麵線 蚵仔麵線 鐵板麵 義大利麵 白醬義大利麵 紅醬義大利麵 青醬義大利麵 焗烤 燉飯 通心麵 泡麵 炒泡麵 牛丼 豬丼 親子丼 豬排丼 天丼 鰻魚丼 鮭魚丼 海鮮丼 牛燒肉丼 燒肉丼 雞肉丼 燒烤雞肉丼 麻婆豆腐 麻婆豆腐牛丼 牛肉飯 豬肉飯 蓋飯 燒肉蓋飯 定食 套餐 米飯套餐 鰻牛丼 鰻魚 牛肉咖哩 豬排咖哩 雞排咖哩 唐揚雞咖哩 漢堡排咖哩 唐揚雞 炸雞 照燒雞 照燒雞腿 蒲燒豬 蒲燒 燒肉 牛燒肉 豬燒肉 雞腿肉 漢堡排 煎蛋 雙拼 雙拼丼 水餃 鍋貼 蒸餃 煎餃 湯餃 酸辣湯餃 玉米湯餃 抄手 紅油抄手 餛飩 餛飩湯 小籠包 湯包 包子 肉包 菜包 水煎包 生煎包 燒賣 韭菜盒 蔥油餅 蔥抓餅 抓餅 千層抓餅 燒餅 燒餅油條 油條 飯糰 蛋餅 原味蛋餅 起司蛋餅 培根蛋餅 火腿蛋餅 鮪魚蛋餅 蘿蔔糕 港式蘿蔔糕 豆漿 米漿 豆花 鹹豆漿 三明治 總匯三明治 吐司 厚片 法國吐司 漢堡 牛肉漢堡 雞腿堡 豬排堡 鱈魚堡 薯條 薯餅 雞塊 熱狗 德式香腸 大亨堡 培根 火腿 肉鬆 鮪魚 起司 荷包蛋 蛋 鐵板 鬆餅 貝果 可頌 牛角可頌 潛艇堡 吉事堡 沙威瑪 捲餅 墨西哥捲餅 塔可 披薩 沙拉 凱薩沙拉 輕食 火鍋 涮涮鍋 麻辣鍋 小火鍋 石頭火鍋 薑母鴨 羊肉爐 臭臭鍋 部隊鍋 豆腐鍋 壽喜燒 關東煮 滷味 鹹酥雞 鹽酥雞 雞排 炸雞排 臭豆腐 大腸包小腸 蚵仔煎 肉圓 碗粿 米血糕 甜不辣 黑輪 天婦羅 章魚燒 雞蛋糕 車輪餅 紅豆餅 地瓜球 割包 刈包 潤餅 春捲 粽子 肉粽 鹹粥 皮蛋瘦肉粥 廣東粥 虱目魚粥 虱目魚肚 燙青菜 炒青菜 青菜 高麗菜 地瓜葉 空心菜 A菜 大陸妹 小白菜 菠菜 花椰菜 青花菜 四季豆 茄子 秋葵 豆苗 龍鬚菜 竹筍 筍絲 玉米 玉米筍 洋蔥 青蔥 蔥花 蒜苗 九層塔 香菜 韭菜 韭黃 泡菜 韓式泡菜 酸菜 榨菜 小黃瓜 涼拌小黃瓜 海帶 海帶絲 豆干 滷豆干 豆腐 滷豆腐 皮蛋豆腐 油豆腐 百頁豆腐 豆皮 滷蛋 茶葉蛋 溫泉蛋 溏心蛋 半熟蛋 生蛋 蛋花 小菜 黑白切 嘴邊肉 豬頭皮 粉腸 大腸 豬肝 腰子 米血 鴨血 貢丸 魚丸 花枝丸 蝦丸 燕餃 蛋餃 蟹肉棒 香菇 金針菇 杏鮑菇 木耳 蘿蔔 白蘿蔔 紅蘿蔔 馬鈴薯 地瓜 芋頭 芋泥 南瓜 湯 味噌湯 蛋花湯 貢丸湯 魚丸湯 酸辣湯 玉米濃湯 濃湯 排骨湯 蘿蔔排骨湯 苦瓜排骨湯 竹筍湯 冬瓜湯 蛤蜊湯 蚵仔湯 豬肝湯 腰子湯 四神湯 當歸鴨 麻油雞 雞湯 香菇雞湯 魷魚羹 肉羹 花枝羹 土魠魚羹 豚汁 海瓜子味噌湯 紫菜湯 餛飩湯 下水湯 牛肉 豬肉 雞肉 羊肉 鴨肉 鵝肉 魚肉 牛腩 牛筋 牛肚 牛雜 豬排 里肌 腰內肉 五花肉 梅花肉 松阪豬 雞腿 雞胸 雞翅 雞柳 雞丁 宮保雞丁 三杯雞 鹽酥雞 椒鹽 蝦仁 鮮蝦 蝦 花枝 魷魚 透抽 中卷 蛤蜊 海瓜子 鮭魚 鯖魚 鱈魚 虱目魚 鮪魚 鰻魚 秋刀魚 烤鯖魚 烤鮭魚 鹽烤 蔥爆 爆炒 糖醋 紅燒 清燉 清蒸 三杯 宮保 椒麻 麻辣 香辣 蒜泥 蒜香 香蒜 炸蒜 蒜仁 醬燒 醬拌 照燒 蜜汁 蔥香 蔥鹽 鹽蔥 塔香 沙茶 咖哩 黑胡椒 蘑菇 蘑菇醬 白醬 紅醬 青醬 肉醬 番茄 起司 熱熔起司 焗烤 泡菜 韓式 日式 港式 台式 泰式 越式 美式 義式 德式 川味 酸辣 糖心 半熟 溫玉 洋蔥溫玉 蔥溫玉 美乃 美乃滋 柚香 蘿蔔泥 紅茶 綠茶 奶茶 烏龍茶 青茶 四季春 鐵觀音 普洱 麥茶 冬瓜茶 檸檬紅茶 檸檬綠茶 檸檬汁 柳橙汁 蘋果汁 果汁 鮮奶 鮮奶茶 紅茶拿鐵 珍珠奶茶 波霸奶茶 奶綠 多多綠 養樂多 百香綠茶 百香果 冬瓜檸檬 金桔檸檬 蜂蜜檸檬 仙草 愛玉 粉圓 珍珠 椰果 布丁 咖啡 美式咖啡 拿鐵 卡布奇諾 摩卡 可樂 可口可樂 雪碧 汽水 可爾必思 豆漿紅茶 黑豆漿 米漿 熱可可 伯爵茶 特製伯爵茶 無糖綠茶 無糖紅茶 微糖 少冰 去冰 甜點 蛋糕 起司蛋糕 戚風蛋糕 布朗尼 鬆餅 冰淇淋 聖代 剉冰 雪花冰 芒果冰 紅豆湯 綠豆湯 湯圓 燒仙草 豆花 杏仁豆腐 焦糖布丁 雞蛋布丁 蛋塔 泡芙 麻糬 鬆糕 紅豆鬆糕 銅鑼燒 水果 可樂餅";
+let menuDictCache=null;
+function menuDict(){if(menuDictCache)return menuDictCache;
+  const words=new Set(MENU_WORDS.split(" "));
+  try{for(const d of DISHES){for(const w of String(d.n).split(/[＋+（()）、／\s]/))if(w.length>=2)words.add(w);for(const w of String(d.q||"").split(/\s+/))if(w.length>=2)words.add(w)}}catch(e){}
+  const sub=new Set(),idx=new Map(),known=new Set();
+  for(const w of words){for(const c of w)known.add(c);for(let i=0;i<w.length;i++)for(let j=i+1;j<=w.length;j++)sub.add(w.slice(i,j));
+    if(w.length>=3)for(let i=0;i<w.length;i++){const k=w.slice(0,i)+"?"+w.slice(i+1);if(!idx.has(k))idx.set(k,new Set());idx.get(k).add(w)}}
+  return menuDictCache={sub,idx,known}}
+function dictFix(t){const D=menuDict();
+  return String(t).replace(/[㐀-鿿]{3,}/g,run=>{let s=run;
+    for(let L=Math.min(8,s.length);L>=3;L--)for(let i=0;i+L<=s.length;i++){const w=s.slice(i,i+L);if(D.sub.has(w))continue;
+      // only a letter never seen on a menu can be a misreading (燙 炒 菜 are left alone; 藝 in 秋藝 is not)
+      const c=new Set();for(let k=0;k<L;k++){if(D.known.has(w[k]))continue;const m=D.idx.get(w.slice(0,k)+"?"+w.slice(k+1));if(m)for(const x of m)c.add(x)}
+      if(c.size===1){const [x]=c;s=s.slice(0,i)+x+s.slice(i+L)}}
+    return s})}
+/* put words that sit on the same row back together, left to right: "牛肉麵 ...... 150" */
+function ocrBands(ls){
+  const rows=[];
+  for(const l of ls.map(l=>({...l,cy:l.y+l.h/2})).sort((a,b)=>a.cy-b.cy)){const r=rows.find(r=>Math.abs(r.cy-l.cy)<Math.max(r.h,l.h)*0.55);
+    if(r){r.items.push(l);r.cy=(r.cy*(r.items.length-1)+l.cy)/r.items.length;r.h=Math.max(r.h,l.h)}else rows.push({cy:l.cy,h:l.h,items:[l]})}
+  return rows.sort((a,b)=>a.cy-b.cy)}
+const CJK=/[\u3400-\u9fff]/;
+/* letters the reader often gets wrong on menus */
+/* simplified forms the reader sometimes returns, for food words */
+const S2T={饭:"飯",汤:"湯",鸡:"雞",鱼:"魚",虾:"蝦",猪:"豬",炖:"燉",酱:"醬",鲜:"鮮",卤:"滷",烧:"燒",丝:"絲",饺:"餃",锅:"鍋",贴:"貼",饼:"餅",鸭:"鴨",肠:"腸",冻:"凍",鳗:"鰻",面:"麵",
+  馄:"餛",黄:"黃",饨:"飩",乌:"烏",龙:"龍",粮:"糧",荞:"蕎",凉:"涼",拌:"拌",蛋:"蛋",虾:"蝦",蚝:"蠔",爷:"爺",条:"條",杂:"雜",菜:"菜",类:"類",饮:"飲",咸:"鹹",铁:"鐵",盐:"鹽",头:"頭",叶:"葉",
+  浓:"濃",兰:"蘭",鲑:"鮭",鳕:"鱈",觉:"覺",点:"點",盖:"蓋",双:"雙",团:"糰",苏:"蘇",红:"紅",绿:"綠",麦:"麥",鲁:"魯",粿:"粿",荤:"葷",脍:"膾",蔬:"蔬",调:"調",兑:"兌"};
+/* simplified letters a reader trained on both scripts sometimes gives (经典 → 經典); letters that are also good traditional ones (台 面 里 松) are left out */
+{const P=`厂廠儿兒亏虧与與万萬亿億个個广廣门門义義卫衛飞飛习習马馬乡鄉丰豐无無专專艺藝厅廳区區历歷车車贝貝冈岡见見气氣长長币幣仅僅从從仑侖仓倉风風匀勻凤鳳为爲忆憶计計订訂户戶认認讥譏队隊办辦邓鄧劝勸书書击擊扑撲节節术術厉厲灭滅轧軋东東占佔卢盧业業旧舊帅帥归歸电電号號叽嘰叹嘆们們仪儀丛叢尔爾乐樂册冊处處鸟鳥务務饥飢冯馮闪閃汇匯汉漢宁寧讨討写寫让讓礼禮训訓议議讯訊记記辽遼边邊圣聖对對纠糾动動托託巩鞏执執扩擴扫掃场場扬揚亚亞朴樸机機权權过過协協压壓厌厭页頁夸誇夺奪达達夹夾轨軌尧堯划劃迈邁毕畢贞貞师師尘塵当當吓嚇虫蟲吕呂吗嗎屿嶼岁歲岂豈则則刚剛网網丢丟迁遷乔喬伟偉传傳优優伤傷价價伦倫华華伙夥伪僞会會杀殺众衆伞傘创創负負争爭壮壯妆妝庄莊庆慶刘劉齐齊产產决決闭閉问問闯闖并並关關灯燈兴興讲講讳諱军軍讶訝许許讹訛论論讼訟农農讽諷设設访訪诀訣寻尋尽盡导導异異孙孫阵陣阳陽阶階阴陰妇婦妈媽戏戲观觀欢歡买買驮馱纤纖驯馴约約级級纪紀驰馳纫紉寿壽玛瑪进進远遠违違韧韌运運抚撫坛壇坏壞抠摳扰擾贡貢坝壩抡掄抢搶抛拋坟墳护護壳殼块塊声聲报報拟擬却卻芜蕪苇葦苍蒼严嚴芦蘆劳勞杠槓杨楊两兩医醫励勵歼殲连連轩軒坚堅时時吴吳县縣呕嘔园園旷曠围圍吨噸邮郵员員呐吶听聽呛嗆呜嗚别別岖嶇岗崗帐帳财財针針钉釘乱亂秃禿体體佣傭皂皁囱囪彻徹邻鄰龟龜犹猶狈狽删刪岛島状狀亩畝况況床牀库庫疗療应應这這庐廬弃棄闰閏间間闷悶灶竈灿燦沥瀝沦淪汹洶沧滄没沒沟溝沪滬怀懷忧憂穷窮灾災证證启啓评評补補识識诈詐诉訴诊診词詞译譯灵靈层層迟遲际際陆陸陈陳坠墜劲勁纬緯驱驅纯純纱紗纲綱纳納驳駁纵縱纷紛纸紙纹紋纺紡驴驢纽紐环環责責现現规規拢攏拣揀担擔顶頂拥擁势勢拦攔拧擰拨撥择擇苹蘋茎莖枢樞柜櫃枪槍枫楓构構杰傑丧喪画畫卧臥枣棗卖賣矾礬矿礦码碼厕廁奋奮态態欧歐殴毆垄壟轰轟顷頃转轉斩斬轮輪软軟齿齒虏虜肾腎贤賢国國畅暢咙嚨鸣鳴咏詠岩巖罗羅帜幟岭嶺凯凱败敗账賬贩販贬貶购購贮貯图圖钓釣秆稈岳嶽侠俠侥僥侦偵侣侶侧側凭憑侨僑货貨质質径徑刹剎肴餚采採觅覓贪貪贫貧肤膚肿腫胀脹肮骯胁脅狞獰备備饰飾饱飽饲飼变變庞龐庙廟疟瘧剂劑废廢净淨闸閘闹鬧郑鄭单單炉爐浅淺泪淚泞濘泻瀉泼潑泽澤怜憐宝寶宠寵审審帘簾实實试試诗詩诚誠衬襯视視话話诞誕诡詭询詢该該详詳肃肅录錄隶隸屉屜届屆弥彌陕陝驾駕叁叄参參艰艱线線练練组組绅紳细細驶駛织織驹駒终終驻駐绊絆驼駝绍紹绎繹经經贯貫贰貳帮幫挂掛项項挟挾挠撓赵趙挡擋垫墊挣掙挤擠挥揮荆荊荐薦带帶茧繭荡蕩荣榮荧熒荫蔭药藥标標栈棧栋棟栅柵栏欄柠檸树樹砖磚厘釐砚硯牵牽鸥鷗残殘轴軸轻輕鸦鴉战戰临臨览覽竖豎尝嘗哑啞显顯贵貴蚁蟻蚂螞虽雖骂罵勋勳哗譁响響哟喲峡峽罚罰贱賤贻貽钙鈣钝鈍钞鈔钟鍾钢鋼钠鈉钥鑰钦欽钧鈞钩鉤钮鈕毡氈氢氫种種复復俩倆贷貸顺順俭儉须須叙敘剑劍胧朧胆膽胜勝脉脈狭狹狮獅独獨狰猙狱獄贸貿饵餌饶饒蚀蝕峦巒弯彎将將奖獎迹跡疮瘡疯瘋咨諮亲親闺閨闻聞闽閩阀閥阁閣养養娄婁兹茲总總炼煉烁爍烂爛洼窪洁潔洒灑浇澆浊濁测測浏瀏济濟浑渾恒恆恼惱举舉宫宮宪憲窃竊诫誡诬誣语語袄襖误誤诱誘诲誨说說诵誦垦墾昼晝费費逊遜陨隕险險娇嬌贺賀垒壘绑綁绒絨结結绕繞骄驕绘繪给給绚絢骆駱络絡绝絕绞絞骇駭统統艳豔蚕蠶顽頑盏盞捞撈载載赶趕损損捡撿换換挚摯热熱捣搗壶壺耻恥聂聶莲蓮获獲晋晉莹瑩莺鶯栖棲档檔桥橋桦樺桩樁栗慄贾賈唇脣砾礫础礎顾顧轿轎较較顿頓毙斃虑慮监監紧緊党黨晒曬晓曉唠嘮晕暈鸯鴦唤喚罢罷峰峯圆圓贼賊贿賄赂賂赃贓钱錢钳鉗钻鑽钾鉀铃鈴铅鉛牺犧敌敵积積称稱秘祕笔筆笋筍债債倾傾赁賃舰艦舱艙耸聳爱愛颁頒颂頌脏髒脐臍胶膠脑腦脓膿鸵鴕鸳鴛皱皺饿餓馁餒恋戀桨槳浆漿斋齋离離资資竞競阅閱烦煩烛燭烟煙递遞涛濤涝澇涡渦涂塗涣渙涤滌润潤涧澗涨漲烫燙涩澀涌湧悯憫悦悅宽寬宾賓窍竅请請诸諸诺諾读讀诽誹袜襪课課谁誰谅諒谆諄谈談谊誼剥剝恳懇剧劇娱娛难難预預绢絹绣繡验驗继繼骏駿琐瑣掷擲据據掺摻职職萝蘿萤螢营營萧蕭萨薩梦夢检檢酝醞厢廂硕碩聋聾袭襲辅輔辆輛颅顱虚虛睁睜悬懸跃躍啰囉啸嘯崭嶄逻邏婴嬰铐銬铛鐺铝鋁铜銅铭銘铲鏟银銀矫矯秽穢笼籠偿償躯軀衅釁衔銜盘盤鸽鴿敛斂领領脚腳脸臉脱脫够夠猎獵猫貓馅餡馆館凑湊减減痒癢盗盜阎閻阐闡断斷兽獸焕煥鸿鴻渐漸渊淵渔漁淀澱渗滲惭慚惧懼惊驚惨慘惯慣窑窯谋謀谍諜谎謊谐諧祷禱祸禍谓謂谚諺谜謎弹彈堕墮随隨隐隱婶嬸颇頗颈頸绩績绪緒续續骑騎绰綽绳繩维維绵綿绷繃绸綢综綜绽綻缀綴琼瓊趋趨揽攬搀攙搁擱搂摟搅攪联聯葱蔥蒋蔣韩韓椭橢厨廚厦廈颊頰雳靂暂暫翘翹辈輩凿鑿辉輝赏賞睐睞喷噴畴疇践踐遗遺鹃鵑赋賦赌賭赎贖赐賜赔賠铸鑄铺鋪链鏈销銷锁鎖锄鋤锈鏽锋鋒锌鋅锐銳鹅鵝税稅筑築筛篩筝箏储儲粤粵奥奧惩懲释釋腊臘猬蝟惫憊馈饋馋饞装裝蛮蠻痪瘓阔闊羡羨粪糞滞滯湿溼温溫溃潰溅濺湾灣愤憤窜竄窝窩雇僱裤褲禅禪禄祿谢謝谣謠谤謗谦謙属屬屡屢缅緬缆纜缉緝缎緞缓緩缔締缕縷骗騙编編骚騷缘緣鹉鵡摄攝摆擺携攜摇搖摊攤鹊鵲蓝藍献獻榄欖楼樓赖賴碍礙尴尷雾霧辐輻辑輯输輸频頻龄齡鉴鑑跷蹺蜗蝸蜕蛻错錯锚錨锡錫锣鑼锤錘锥錐锦錦键鍵锯鋸锰錳辞辭颓頹筹籌签籤简簡毁毀遥遙腻膩鹏鵬腾騰鲍鮑颖穎触觸雏雛馍饃馏餾禀稟痴癡韵韻誊謄数數满滿滤濾滥濫滚滾滨濱滩灘誉譽窥窺寝寢谨謹谬謬群羣辟闢叠疊缚縛缝縫缠纏缤繽静靜赘贅墙牆蔼藹槛檻酿釀碱鹼愿願辖轄辗輾颗顆蜡蠟蝇蠅蝉蟬赚賺锹鍬锻鍛镀鍍稳穩熏燻箩籮箫簫舆輿馒饅潇瀟赛賽谭譚谱譜骡騾缩縮撵攆撑撐聪聰蕴蘊横橫樱櫻飘飄霉黴瞒瞞题題踪蹤蝎蠍嘱囑镇鎮镐鎬镑鎊篓簍鲤鯉鲫鯽瘪癟瘫癱凛凜颜顏潜潛鲨鯊澜瀾额額谴譴鹤鶴缭繚颠顛橱櫥辙轍鹦鸚赠贈镜鏡赞贊篮籃篱籬鲸鯨瘾癮辩辯濒瀕懒懶缰繮缴繳瞩矚赡贍鳄鱷辫辮赢贏骤驟嚣囂镰鐮鳍鰭鹰鷹巅巔颤顫癣癬鳖鱉鬓鬢鳞鱗躏躪赣贛镶鑲韦韋闩閂讣訃劢勱刍芻邝鄺讦訐讧訌讪訕讫訖驭馭玑璣圹壙扪捫芗薌亘亙厍厙钇釔伛傴伥倀伧傖伫佇犷獷犸獁凫鳧邬鄔饧餳忏懺讴謳讵詎讷訥纡紆纣紂纥紇纨紈玙璵抟摶坞塢㧐㩳苈藶苋莧苌萇苁蓯苎苧矶磯奁奩欤歟轫軔邺鄴呒嘸呓囈呖嚦旸暘虬虯呗唄帏幃岘峴岚嵐囵圇钊釗钋釙钌釕佥僉奂奐鸠鳩邹鄒饩餼饪飪饫飫饬飭庑廡疖癤闱闈闳閎闵閔炀煬沣灃沤漚沨渢沩潙怃憮怄慪忾愾怅悵怆愴诂詁诃訶诅詛诋詆诌謅诏詔诒詒陇隴陉陘妩嫵妪嫗妫嬀刭剄纭紜纰紕纴紝纶綸纾紓玮瑋匦匭垆壚㧟擓茏蘢茑蔦茔塋茕煢枥櫪枧梘枨棖枞樅砀碭瓯甌殁歿郏郟轭軛鸢鳶昙曇虮蟣黾黽咛嚀咝噝岿巋刿劌剀剴峄嶧钍釷钎釺钏釧钒釩钕釹钗釵牦犛侩儈侪儕侬儂刽劊怂慫籴糴瓮甕戗戧䏝膞迩邇枭梟饯餞饴飴疠癘疡瘍兖兗炜煒炝熗泷瀧泸瀘泺濼泾涇㤘㥮怿懌诓誆诔誄诖詿诘詰诙詼郓鄆祎禕诛誅诜詵诟詬诠詮诣詣诤諍诧詫诨諢诩詡姗姍驽駑绀紺绁紲绂紱驷駟驸駙绉縐绌絀驿驛骀駘珐琺珑瓏顸頇垭埡挝撾挞撻贲賁垱壋挦撏荚莢贳貰荜蓽荟薈荠薺垩堊荥滎荦犖荨蕁荩藎荪蓀荬蕒荮葤栉櫛栊櫳栌櫨栀梔栎櫟柽檉郦酈砗硨砜碸殇殤轱軲轲軻轳轤轶軼轸軫虿蠆觇覘眍瞘昵暱哓嘵哔嗶哕噦剐剮郧鄖哙噲咤吒哝噥峣嶢帧幀峤嶠峥崢贶貺钚鈈钛鈦钡鋇钣鈑钤鈐钨鎢钫鈁钯鈀笃篤俦儔俨儼俪儷俣俁胨腖胪臚胫脛鸨鴇狯獪飑颮狲猻饷餉饸餄饹餎孪孿娈孌疬癧疭瘲彦彥飒颯闼闥闾閭闿闓阂閡籼秈炽熾烃烴浃浹浍澮浒滸浔潯浕濜恸慟恹懨恺愷恻惻恽惲诮誚祢禰诰誥诳誑鸩鴆娅婭娆嬈姹奼怼懟绔絝骁驍骅驊绗絎绛絳骈駢顼頊珰璫珲琿埘塒埙壎埚堝贽贄莳蒔莴萵莅蒞莸蕕鸪鴣莼蓴桡橈桢楨桤榿桧檜逦邐砺礪砻礱轼軾轾輊辂輅鸫鶇趸躉龀齔鸬鸕眬矓唛嘜鸮鴞蚬蜆唢嗩崂嶗崃崍觊覬赅賅钰鈺钲鉦钴鈷钵鉢钹鈸钺鉞钽鉭钼鉬钿鈿铀鈾铂鉑铄鑠铆鉚铈鈰铉鉉铊鉈铋鉍铌鈮铍鈹䥽鏺铎鐸氩氬笕筧隽雋颀頎徕徠鸱鴟玺璽鸲鴝猃獫袅嫋饽餑栾欒挛攣疴痾痈癰疱皰痉痙衮袞颃頏阃閫阄鬮訚誾阆閬郸鄲烨燁烩燴烬燼涞淶涟漣涠潿悭慳诹諏诼諑祯禎诿諉谀諛谂諗谄諂谇誶娲媧娴嫺绠綆骊驪绡綃骋騁绥綏绦絛绨綈骎駸鸶鷥焘燾琏璉麸麩掳擄掴摑鸷鷙掸撣悫愨掼摜萦縈梿槤觋覡棁梲棂欞啬嗇匮匱硖硤硗磽鸸鴯厩廄龚龔殒殞殓殮赉賚辄輒堑塹眦眥啧嘖啭囀啮齧跄蹌蛎蠣蛊蠱蛏蟶帻幘帼幗赇賕赈賑赊賒铑銠铒鉺铗鋏铙鐃铟銦铠鎧铡鍘铢銖铣銑铤鋌铧鏵铨銓铩鎩铪鉿铫銚铬鉻铮錚铯銫铰鉸铱銥铳銃铵銨铷銣鸹鴰秾穠笺箋笾籩偾僨偬傯偻僂皑皚鸻鴴舻艫龛龕猡玀猕獼馃餜鸾鸞阇闍阈閾阉閹阊閶阋鬩阍閽阏閼羟羥粝糲焖燜渍漬渎瀆渑澠渌淥惬愜惮憚谌諶谏諫皲皸谑謔裆襠谒謁谔諤谕諭谖諼谗讒谙諳谛諦谝諞粜糶婵嬋绫綾骐騏绮綺绯緋绱鞝骒騍绲緄骓騅绶綬绺綹绻綣绾綰骖驂缁緇靓靚辇輦鼋黿颉頡揿撳蛰蟄塆壪蒌蔞椟櫝椤欏赍齎椁槨鹁鵓鹂鸝殚殫辊輥辋輞椠槧辍輟辎輜睑瞼跖蹠跞躒蛱蛺蛲蟯蛳螄蛴蠐喽嘍嵘嶸嵝嶁赕賧铻鋙铼錸铿鏗锃鋥锂鋰锆鋯锇鋨锉銼锏鐧锑銻锒鋃锔鋦锕錒犊犢鹄鵠筚篳牍牘傥儻傧儐傩儺媭嬃弑弒颌頜鹆鵒腌醃鱿魷鲀魨鲂魴颍潁飓颶觞觴颎熲馇餷馊餿亵褻脔臠痨癆痫癇赓賡颏頦鹇鷳阑闌阒闃阕闋鹈鵜溆漵愠慍愦憒喾嚳谟謨裢褳裥襉谠讜幂冪谡謖谥諡谧謐骘騭媪媼巯巰翚翬骛騖缂緙缃緗缄緘缇緹缈緲缌緦缑緱缒縋缗緡飨饗耢耮骜驁韫韞摅攄摈擯毂轂蓦驀鹋鶓蓟薊蓠蘺蓥鎣榈櫚榉櫸碛磧碜磣鹌鵪辏輳龃齟龅齙韪韙嗫囁跶躂跸蹕跹躚跻躋嗳噯锗鍺锛錛锜錡锝鍀锞錁锟錕锢錮锨鍁锩錈锭錠锱錙氲氳觎覦颔頷腼靦腭齶鲅鮁鲆鮃鲇鮎鲈鱸稣穌鲋鮒鲐鮐鹐鵮飕颼馐饈鹑鶉瘆瘮阖闔阗闐阙闕滟灩滢瀅滗潷滦灤滪澦慑懾鲎鱟骞騫窦竇谩謾谪謫嫒嬡嫔嬪缙縉缜縝缛縟辔轡骝騮缟縞缡縭缢縊缣縑骟騸瑶瑤觏覯韬韜叆靉撄攖蔷薔蔺藺戬戩鹕鶘槟檳槠櫧酽釅厮廝殡殯霁霽辕轅龇齜龈齦䁖瞜暧曖踌躊蝈蟈嘘噓鹗鶚嘤嚶罴羆赙賻罂罌鹘鶻锲鍥锴鍇锶鍶锷鍔锸鍤锵鏘镁鎂镂鏤箦簀箧篋箪簞箓籙膑臏鲔鮪鲚鱭鲛鮫鲟鱘馑饉銮鑾麽麼瘘瘻阚闞鲞鯗糁糝鹚鷀潋瀲潴瀦潍濰谮譖褛褸谯譙谰讕谲譎鹛鶥嫱嬙鹜鶩骠驃缥縹缦縵缧縲缨纓骢驄缪繆缫繅耧耬璎瓔撷擷撸擼撺攛聩聵觐覲鞑韃鞒鞽蕲蘄赜賾樯檣靥靨魇魘餍饜辘轆龉齬龊齪觑覷颙顒踬躓踯躑蝾蠑蝼螻颚顎颛顓镊鑷镉鎘镌鐫镍鎳镏鎦镒鎰镓鎵镔鑌篑簣鹞鷂鲠鯁鲡鱺鲢鰱鲣鰹鲥鰣鲧鯀鲩鯇觯觶馓饊馔饌齑齏糍餈谳讞褴襤谵譫屦屨缬纈缮繕缯繒骣驏擞擻颞顳颟顢薮藪橹櫓橼櫞赝贗飙飆錾鏨辚轔螨蟎䦃鐯镖鏢镗鏜镘鏝镚鏰镛鏞镝鏑镞鏃镠鏐氇氌穑穡魉魎鲮鯪鲱鯡鲲鯤鲳鯧鲴鯝鲵鯢鲷鯛鲻鯔獭獺鹧鷓赟贇廪廩瘿癭斓斕濑瀨颡顙缱繾缲繰缳繯藓蘚檩檁鹩鷯龋齲龌齷蹑躡蹒蹣羁羈镡鐔镢钁镣鐐镦鐓镧鑭镩鑹镪鏹镫鐙簖籪鹪鷦膻羶鲼鱝鲽鰈鳀鯷鳃鰓鳅鰍鳇鰉鳊鯿鹫鷲懑懣嬷嬤鹬鷸鳌鰲鞯韉颢顥鹭鷺鹮䴉髅髏镬鑊镭鐳镯鐲雠讎鳎鰨鳏鰥鳐鰩癞癩攒攢鞲韝霭靄蹰躕蹿躥髋髖髌髕镲鑔籁籟鳓鰳鳔鰾鳙鱅谶讖骥驥缵纘瓒瓚蘖櫱鼍鼉黩黷黪黲镳鑣镴鑞臜臢鳜鱖鳝鱔鳟鱒骧驤颦顰鳢鱧癫癲灏灝鹳鸛镵鑱趱趲颧顴躜躦鼹鼴馕饢戆戇戋戔讱訒钆釓伣俔闫閆䜣訢讻訩纩纊玚瑒刬剗坜壢㧑撝杩榪轪軑芈羋呙咼觃覎㑇㑳飏颺闶閌沄澐祃禡诇詗诎詘诐詖屃屓纮紘驲馹纻紵纼紖玱瑲苧薴㭎棡岽崬钐釤钔鍆钖鍚郐鄶狝獮饳飿峃嶨鸤鳲卺巹迳逕驵駔䌹絅驺騶绋紼绐紿韨韍垯墶垲塏垴堖荙薘荛蕘荭葒䴓鳾䶮龑轵軹轷軤轹轢轺軺昽曨哒噠钘鈃钜鉅钪鈧钬鈥钭鈄俫倈舣艤鸧鶬飐颭饻餏浈湞浉溮浐滻袆褘陧隉绖絰骃駰骉驫莶薟䓖藭桠椏硁硜辀輈辁輇赀貲唝嗊晔曄晖暉帱幬崄嶮赆贐钷鉕鸰鴒鱽魛涢溳窎窵袯襏绤綌骍騂琎璡壸壼聍聹萚蘀勚勩䓨罃梼檮梾棶厣厴硙磑硚礄䴕鴷龁齕啴嘽铏鉶铕銪铖鋮铘鋣铚銍铞銱铥銩铴鐋稆穭鸺鵂鸼鵃䝙貙脶腡鱾魢庼廎䴔鵁阌閿裈褌谞諝婳嫿绹綯骕驌絷縶蒇蕆蒉蕢鹀鵐酦醱觌覿詟讋辌輬龂齗嵚嶔翙翽赑贔赒賙铹鐒铽鋱锊鋝锍鋶锎鐦锓鋟颋頲筜簹腘膕鲃䰾馉餶溁濚溇漊敩斆裣襝毵毿缊縕缐線骙騤䴖鶄赪赬蓣蕷榅榲榇櫬䃅磾辒轀龆齠鹍鵾暅𣈶赗賵锖錆锘鍩锳鍈锧鑕锪鍃锫錇锬錟䅟穇筼篔鹎鵯腽膃鲉鮋鲊鮓鲌鮊䲟鮣鲏鮍飔颸馌饁瘅癉鹒鶊阘闒煴熅滠灄谫譾鹔鷫缞縗瑷璦蔹蘞槚檟酾釃䴗鶪鹖鶡锺鍾锼鎪锽鍠锾鍰锿鎄镃鎡镄鐨镅鎇鹙鶖箨籜鲒鮚鲕鮞鲖鮦鲗鰂鲘鮜鲙鱠飗飀瘗瘞鲝鮺潆瀠窭窶麹麴叇靆蕰薀鹝鷊慭憖䗖螮镆鏌镈鎛镋钂镎鎿镕鎔䴘鷉鹟鶲鲦鰷鲪鮶鲬鯒橥櫫鹠鶹鹡鶺糇餱鹢鷁鹣鶼澛瀂豮豶鹾鹺篯籛鲭鯖鲯鯕鲰鯫鲺鯴鲹鰺亸嚲懔懍黉黌鹨鷚蟏蠨㘎㘚镤鏷镥鑥镨鐠䲠鰆鲾鰏鲿鱨鳁鰮鳂鰃鳈鰁鳉鱂襕襴鬶鬹鹲鸏黡黶镮鐶镱鐿酂酇䲢鰧鳑鰟鳒鰜鹱鸌鹯鸇冁囅䴙鸊鳘鰵鳚䲁鳛鰼彟彠颥顬骦驦鳠鱯鳡鱤鳣鱣鹴鸘鳤䲘鿎䃮鿏䥑醖醞藴蘊戯戱麺麪啯嘓蔂虆蒏醟`;for(let i=0;i+1<P.length;i+=2)if(!(P[i] in S2T))S2T[P[i]]=P[i+1]}
+const OCR_FIX=[[/肉[內内]|肉肉/g,"肉"],[/[內内](?=[絲燥爍燦躁羹圓粽排片飯麵湯骨乾鬆丸捲包醬餅串末])|(?<=[牛豬雞羊鴨滷控焢爌叉燒絞瘦花紅豆蔥鮮滷])[內内]/g,"肉"],[/莱/g,"菜"],[/責(?=菜)/g,"青"],[/頁(?=丸)/g,"貢"],
+  [/[雜雖雄錐難](?=腿|肉|排|絲|塊|蛋|捲|翅|米花|湯|飯|胸|柳)/g,"雞"],[/(?<=[貢魚肉花蝦])[九凡]|[九凡](?=湯)/g,"丸"],[/米[来末](?=\s*\d)/g,"米"],[/牛雞(?=麵|湯)/g,"牛雜"],[/味[噜嚕僧層曾]/g,"味噌"],[/(?<=[辣丸骨花噌菜蛤濃飩羹米粉魚肉蛋貢])[濁潟陽渴暢蕩盪](?=麵|$|\s|\d)/g,"湯"],[/(?<=[辣丸骨噌蛤濃飩貢])腸(?=麵|$|\s|\d)/g,"湯"],[/又燒/g,"叉燒"],[/唐[楊陽湯場]/g,"唐揚"],[/唐揚難/g,"唐揚雞"],[/可業(?=餅)/g,"可樂"],[/[責貴]蔥/g,"青蔥"],[/[艘鰻縵]魚/g,"鰻魚"],[/[狄秋][獒葵藝]/g,"秋葵"],[/蘿[萄葡]/g,"蘿蔔"],[/秋[藝芙葉]/g,"秋葵"],[/生丼/g,"牛丼"],[/半熱蛋/g,"半熟蛋"],[/^養飯/g,"蓋飯"],[/[学學样]蔥/g,"洋蔥"],[/[蜻靖]魚/g,"鯖魚"],[/蕙(?=[溫花油爆抓餅蛋])/g,"蔥"],[/難(?=咖哩|肉|腿|排|塊|丼|飯)/g,"雞"],[/[塘糖唐]心蛋/g,"溏心蛋"],[/皈/g,"飯"],[/親了/g,"親子"],
+  [/[煌焜](?=肉)/g,"焢"],[/肉[爍燦躁噪澡]/g,"肉燥"],[/丸丸/g,"丸"],[/妙(?=飯|麵|青菜|蛋|米粉|河粉|烏龍|高麗菜|空心菜)/g,"炒"],[/(?<=[青韭責貴賣債背泡小])莫/g,"菜"],[/(?<=[炒燙])[貴賣責債背]菜/g,"青菜"],[/髮糕/g,"鬆糕"],[/青麗菜/g,"高麗菜"],[/蟹[責黄]/g,"蟹黃"],[/非菜/g,"韭菜"],[/鐵[極极]/g,"鐵板"],[/[獎漿](?=麵)/g,"醬"],[/豆[獎醬將](?![麵])/g,"豆漿"],[/荼/g,"茶"],[/(?<=[紅綠奶麥花果香龍])[萘菜搽](?=\s|$|\d|（|\()/g,"茶"],[/萘/g,"茶"],[/[棒摔擰寧][檬蒙]/g,"檸檬"],[/辣[蕩盪]/g,"辣湯"],[/貴菜/g,"青菜"],[/滷肉內/g,"滷肉"],
+  [/湯[較飲航皎咬殷校]/g,"湯餃"],[/湯(?=(?:高麗菜|韭菜|泡菜|玉米|鮮蝦)\s*\d)/g,"湯餃"],[/[銀観餫混餛]?[鈍飩純](?=麵|湯)/g,"餛飩"],[/震湯/g,"濃湯"],[/韭莫/g,"韭菜"],[/炸[獎漿]/g,"炸醬"],[/^[漫湯]青菜/,"燙青菜"],[/玉[来末]/g,"玉米"]];
+const PRICE_AHEAD=String.raw`(?=[\s"”'’.。:：*)(）(]*[$＄Ss]?\s*\d)`;
+const SIZE_FIX=[
+  [new RegExp(String.raw`(?:迷|还|建|墨|透|選|选|C|c)?\s*你\s*[碗確确頭丽明院破开源開暖R]?`+PRICE_AHEAD,"g"),"迷你碗"],
+  [new RegExp(String.raw`肉\s*[大六犬太]\s*[碗丽爾國颐R确明服麵]?`+PRICE_AHEAD,"g"),"肉大碗"],
+  [new RegExp(String.raw`[超起證迅]\s*[大犬]\s*[碗丽爾嗣强廳确明]?`+PRICE_AHEAD,"g"),"超大碗"],
+  [new RegExp(String.raw`[飯蘇服阪][大犬]\s*[碗院術除獨演]?`+PRICE_AHEAD,"g"),"飯大碗"],
+  [new RegExp(String.raw`中\s*[碗留嗣副丽明期前m圖新開弱器最國確确]`+PRICE_AHEAD,"g"),"中碗"],
+  [new RegExp(String.raw`(?<![肉超起證迅飯蘇服阪大])大\s*[碗丽爾确晚瞬院成嶺新海到張张明]`+PRICE_AHEAD,"g"),"大碗"],
+  [new RegExp(String.raw`(?<![A-Za-z])(?:MEGA|MECA|MEoA|MEGA|EGA|ECA|MGA)(?![A-Za-z])`,"g"),"MEGA"],
+  [/(?<=[牛肉魚雞豚子天鮮腐蛋鰻])[井共其辦神件抖]/g,"丼"]];
+const SPLIT_AFTER_PRICE=/(\d\d)\s*(?=(?!小|中|大|特大|迷你|超大|肉大|飯大|單點|顆|個|入|片|粒|隻|支|串|塊|兩|公克|克|人份|份|元|吋|寸|起)[\u3400-\u9fff])/g;
+function rowText(items){
+  let t="",prev=null;
+  for(const x of items.slice().sort((a,b)=>a.x-b.x)){let w=String(x.text).trim();if(!w)continue;
+    w=w.replace(/[\u3400-\u9fff]/g,c=>S2T[c]||c);
+    const near=prev&&x.w!=null&&prev.w!=null?x.x-(prev.x+prev.w)<Math.max(x.h||0,prev.h||0)*0.9:true;
+    t+=t&&!(near&&CJK.test(t.slice(-1))&&CJK.test(w[0]))?"  ":"";t+=w;prev=x}
+  t=t.replace(/[|｜丨\[\]「」【】□■☐▢◻◽]/g," ")
+    .replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g,"$1")     // 紅 油 抄 手 → 紅油抄手
+    .replace(/(\d)(\s*)[(（][^)）\d]{0,2}[)）]\s*(?=\d)/g,"$1$2(大)") // 35 (*) 70: the second price is the big one
+    .replace(/\s{2,}/g,"  ").trim();
+  for(const [a,b] of OCR_FIX)t=t.replace(a,b);
+  for(const [a,b] of SIZE_FIX)t=t.replace(a,b);
+  t=dictFix(t);
+  if(!/(^|[\s\d])[ML]\s*\d/.test(t))t=t.replace(/(^|[\s\u3400-\u9fff])[Ss](?=\d{2,4}(?!\d))/g,"$1$");
+  t=t.replace(/[‘’“”%。°'"`](?=\s*\$?\d)/g,"");
+  // bilingual menus: English under or beside the Chinese name (Chicken Kara-age, Miso Soup) sits between name and price; drop it.
+  // All-capital short words (MEGA, XL, BBQ) stay: they can be sizes or part of a name.
+  if(/[\u3400-\u9fff]/.test(t))t=t.replace(/(^|[\s\u3400-\u9fff$＄\d])((?:[A-Z]?[a-z][A-Za-z'’\-]*|[A-Z][a-z]*\/[A-Za-z]+)(?:[\s\-&/]*(?:\(?[A-Za-z][A-Za-z'’\-]*\)?|w\/))*)(?=$|[\s\u3400-\u9fff$＄\d.…·])/g,
+    (m,pre,w)=>/[a-z]/.test(w)&&w.replace(/[^A-Za-z]/g,"").length>=3?pre+" ":m);
+  // specks of a busy background read as marks stuck to names and prices: 去冰/ 195 · 鬆糕 125/ · 95.湯圓
+  t=t.replace(/(\d)[\/\:;、。,#]+(?!\d)/g,"$1 ").replace(/(\d)\.(?=\s*[㐀-鿿])/g,"$1 ")
+    .replace(/([㐀-鿿])[\/\:;、。,.#]+(?=\s|\d|$)/g,"$1").replace(/(^|\s)[\/\:;、。,.#]+(?=[㐀-鿿\d])/g,"$1");
+  // several columns on one row: "切仔麵 50  燙青菜 35" → one item per line
+  return t.replace(SPLIT_AFTER_PRICE,"$1\n").split("\n").map(x=>x.trim()).filter(x=>x&&!/電話|地址|桌號|取餐|謝謝|順序|服務人員|金額|單價|合\s*計|總\s*計|營業時間|號碼|單號|編號|No\.|\d\s*[巷弄樓]|[路街]\s*\d|段\s*\d/i.test(x)&&!/(?<![A-Za-z])[0-9OoQD]*\d[0-9OoQD]*(?![A-Za-z])/.test("")&&!/(^|[^\d.])[0-9OoQD]{5,}(?![\d.])/.test(x.replace(/(\d)[\-–](?=\d)/g,"$1"))).join("\n")}
+function ocrRows(res){
+  const ls=(res.lines||[]).filter(l=>l.text&&l.h!=null);
+  if(!ls.length)return String(res.text||"");
+  return ocrBands(ls).map(r=>rowText(r.items)).filter(Boolean).join("\n")}
+/* posters and cards: a dish name on top, its prices (with size words) on the lines under it or to its right */
+/* cut a line into names and "size + price" pieces, each with its own place (from the letter boxes):
+   one line can run across several menu cards */
+function toUnits(l){
+  if(!l.els||!l.els.length)return [l];
+  const ch=[];for(const e of l.els){if(e.x==null){ch.push({c:" "});continue}const t=String(e.t);for(let i=0;i<t.length;i++)ch.push({c:t[i],x:e.x+i*e.w/t.length,w:e.w/t.length,y:e.y,h:e.h})}
+  const str=ch.map(c=>c.c).join(""),out=[];
+  const rx=new RegExp(SIZE_W+String.raw`?\s*[$＄]?\s*\d{2,4}(?:\.\d)?`,"g");let last=0,m;
+  const mk=(a,b)=>{const cs=ch.slice(a,b).filter(c=>c.x!=null);const t=str.slice(a,b).trim();if(!t||!cs.length)return;
+    const x0=Math.min(...cs.map(c=>c.x)),x1=Math.max(...cs.map(c=>c.x+c.w));
+    const hz=cs.filter(c=>/[\u3400-\u9fff]/.test(c.c)).map(c=>c.h).sort((a,b)=>a-b);   // letter height: big names, small size words
+    out.push({text:t,x:x0,w:x1-x0,y:l.y,h:l.h,lh:hz.length?hz[hz.length>>1]:null})};
+  while((m=rx.exec(str))){if(m.index>last)mk(last,m.index);mk(m.index,m.index+m[0].length);last=m.index+m[0].length}
+  if(last<str.length)mk(last,str.length);
+  return out.length?out:[l]}
+/* a very wide line that runs across several cards: cut it where the letters are far apart */
+function splitWide(l,imgW){
+  if(!l.els||!l.els.length||l.w<imgW*0.35)return [l];
+  const ch=[];for(const e of l.els){if(e.x==null)continue;const t=String(e.t);for(let i=0;i<t.length;i++)ch.push({c:t[i],x:e.x+i*e.w/t.length,w:e.w/t.length,h:e.h})}
+  if(ch.length<4)return [l];ch.sort((a,b)=>a.x-b.x);
+  const hs=ch.map(c=>c.h).sort((a,b)=>a-b),ch0=hs[hs.length>>1];
+  const segs=[[ch[0]]];for(let i=1;i<ch.length;i++){const g=ch[i].x-(ch[i-1].x+ch[i-1].w);if(g>ch0*1.1)segs.push([]);segs[segs.length-1].push(ch[i])}
+  if(segs.length<2)return [l];
+  return segs.map(sg=>({text:sg.map(c=>c.c).join(""),x:sg[0].x,w:sg[sg.length-1].x+sg[sg.length-1].w-sg[0].x,y:l.y,h:l.h}))}
+function layoutText(ls0){
+  const imgW=Math.max(1,...ls0.map(l=>l.x+l.w));
+  const ls=ls0.flatMap(l=>splitWide(l,imgW));
+  const fix=t=>{t=String(t).replace(/[\u3400-\u9fff]/g,c=>S2T[c]||c).replace(/[‘’“”%。°'"`](?=\s*\$?\d)/g,"");for(const [a,b] of OCR_FIX)t=t.replace(a,b);for(const [a,b] of SIZE_FIX)t=t.replace(a,b);return dictFix(t)};
+  const L=ls.map(l=>({...l,text:fix(l.text),cy:l.y+l.h/2}));
+  const sizeOnly=new RegExp("^"+SIZE_W+"$");
+  const isPrice=l=>/\d{2,4}/.test(l.text)&&!/[A-Za-z]{3,}/.test(l.text);
+  const cjk=t=>(t.match(/[\u3400-\u9fff]/g)||[]).length;
+  const DESC=/^[附含○〇O●•※＊*]|^(內含|搭配|每日|限量|新鮮|特地|金黃)/;
+  const nameOf=l=>{const t=l.text.replace(/[\s$＄.．·•…\-—□■☐]/g,"");return !/\d{2}/.test(t)&&cjk(t)>=2&&cjk(t)>=t.length*0.6&&!sizeOnly.test(t)&&!DESC.test(t)&&!/[、,，~～。!！]/.test(t)&&t.length<=14};   // descriptions are long sentences
+  const P=L.filter(isPrice);
+  // stray marks after a name (a little picture read as "D"): drop them and shorten the box so right edges line up
+  let N=L.filter(nameOf).map(n=>{const t=n.text.trim(),c=t.replace(/[\sA-Za-z0-9()（）'"*.,:;|]+$/,"");return c.length<t.length&&c.length?{...n,text:c,w:n.w*c.length/t.length}:n}).sort((a,b)=>a.y-b.y);
+  // a name printed on two or three short lines (蔥香半熟蛋 / 牛肉飯): join lines that sit right under each other
+  for(let i=0;i<N.length;i++){if(!N[i])continue;
+    for(let j=i+1;j<N.length;j++){const a=N[i],b=N[j];if(!b)continue;const h=Math.max(a.h/(a.k||1),b.h);
+      const gap=b.y-(a.y+a.h),ov=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
+      const alignR=Math.abs((a.x+a.w)-(b.x+b.w))<h*0.8,alignL=Math.abs(a.x-b.x)<h*0.8;
+      if(gap>=-h*0.3&&gap<h*0.55&&ov>0&&(alignR||alignL)&&Math.abs(b.h-h)<h*0.22&&!/\s/.test(a.text.trim())&&!/\s/.test(b.text.trim())){
+        N[i]=Object.assign({},a,{text:a.text.replace(/\s+/g,"")+b.text.replace(/\s+/g,""),w:Math.max(a.x+a.w,b.x+b.w)-Math.min(a.x,b.x),x:Math.min(a.x,b.x),h:b.y+b.h-a.y,cy:(a.y+b.y+b.h)/2,k:(a.k||1)+1});
+        N[j]=null;j=i}}}
+  N=N.filter(Boolean);
+
+  const own=new Map(),self=[];
+  for(const p of P){
+    const head=p.text.replace(new RegExp(SIZE_W+"?\\s*[$＄Ss]?\\s*\\d{2}.*$"),"").replace(/[\s.．·•…\-—□■]/g,"");
+    if(cjk(head)>=2&&!DESC.test(head)&&!/[、,，~～。]/.test(head)){self.push(p);continue}   // the name is on the price line already
+    let best=null,bs=1e9;
+    for(const n of N){const h=Math.max(n.h,p.h);
+      const same=Math.abs(n.cy-p.cy)<h*0.6&&n.x+n.w<=p.x+h;
+      const dy=p.cy-n.cy,dx=Math.max(0,n.x-(p.x+p.w),p.x-(n.x+n.w));
+      const nh=n.h/(n.k||1);
+      if(!same&&(dy<=0||dy>nh*7+n.h-nh||dx>Math.max(n.w*1.5,h*3)))continue;
+      const sc=same?(p.x-(n.x+n.w))*0.3:dy+dx*2;if(sc<bs){bs=sc;best=n}}
+    if(best){if(!own.has(best))own.set(best,[]);own.get(best).push(p)}}
+  const out=[...own].map(([n,ps])=>({y:n.cy,x:n.x,t:n.text.replace(/\s+/g,"")+" "+ps.sort((a,b)=>a.cy-b.cy||a.x-b.x).map(p=>p.text).join(" ")}))
+    .concat(self.map(p=>({y:p.cy,x:p.x,t:p.text})));
+  return out.sort((a,b)=>a.y-b.y||a.x-b.x).map(o=>rowText([{text:o.t,x:0}])).filter(Boolean).join("\n")}
+/* lines of one reading that give dishes the other reading doesn't have (same price and a similar name = the same dish) */
+function nameSim(a,b){a=a.replace(/[（）()\s]/g,"");b=b.replace(/[（）()\s]/g,"");if(!a||!b)return 0;
+  const m=a.length,n=b.length,d=Array.from({length:m+1},()=>new Array(n+1).fill(0));
+  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=a[i-1]===b[j-1]?d[i-1][j-1]+1:Math.max(d[i-1][j],d[i][j-1]);return d[m][n]/Math.max(m,n)}
+function extraLines(mainT,otherT,parse){
+  let have;try{have=parse(mainT)}catch(e){return ""}
+  const keep=[];
+  for(const line of otherT.split("\n")){let got;try{got=parse(line)}catch(e){continue}
+    if(!got.length)continue;
+    const isNew=got.some(g=>(g.n.match(/[\u3400-\u9fff]/g)||[]).length>=2&&!have.some(h=>Math.abs(h.p-g.p)<1&&nameSim(h.n,g.n)>=0.6||nameSim(h.n,g.n)>=0.85));
+    if(isNew){keep.push(line);have=have.concat(got)}}
+  return keep.join("\n")}
+/* how many believable dishes a reading gives */
+function menuScore(txt,parse){try{return parse(txt).filter(x=>!x.alt&&(x.n.match(/[\u3400-\u9fff]/g)||[]).length>=2&&!new RegExp("^"+SIZE_W+"(（|$)").test(x.n)).length}catch(e){return 0}}
+/* table lines confuse the reader (it joins letters across rows): paint long straight dark lines white */
+function eraseLines(cv,thinOnly){
+  const g=cv.getContext("2d"),W=cv.width,H=cv.height,d=g.getImageData(0,0,W,H),px=d.data,n=W*H;
+  const lum=new Uint8Array(n),hist=new Uint32Array(256);
+  for(let i=0;i<n;i++){const v=(px[i*4]*3+px[i*4+1]*6+px[i*4+2])/10|0;lum[i]=v;hist[v]++}
+  let acc=0,bg=255;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=n*0.1){bg=v;break}}
+  const lim=bg*0.6,dark=new Uint8Array(n);let nd=0;for(let i=0;i<n;i++)if(lum[i]<lim){dark[i]=1;nd++}
+  if(nd>n*0.35)return false;   // light text on a dark menu: leave it alone
+  const L=Math.max(40,Math.round(Math.min(W,H)*0.06)),kill=new Uint8Array(n);let thick=0;const TH=Math.max(10,Math.round(Math.min(W,H)*0.012));
+  // thinOnly (busy backgrounds): a table line is thin, across it the dark lasts a few pixels; a dark patch of a photo or a pattern is thick and the print on it must stay
+  const thin=(a,b,at,along)=>{const ex=[];for(let k=0;k<9;k++){const p=Math.round(a+(b-a-1)*(k+0.5)/9);let c=1;
+      for(let t=1;t<=TH*3&&c<=TH*3;t++){const q=along?[p,at-t]:[at-t,p];if(q[1]<0||q[0]<0||!dark[q[1]*W+q[0]])break;c++}
+      for(let t=1;t<=TH*3&&c<=TH*3;t++){const q=along?[p,at+t]:[at+t,p];if(q[1]>=H||q[0]>=W||!dark[q[1]*W+q[0]])break;c++}ex.push(c)}
+    ex.sort((x,y)=>x-y);return ex[4]<=TH};
+  for(let y=0;y<H;y++)for(let x=0;x<W;){if(!dark[y*W+x]){x++;continue}let e=x;while(e<W&&dark[y*W+e])e++;if(e-x>=L){const t=thin(x,e,y,true);if(!t)thick+=e-x;if(!thinOnly||t)for(let k=x;k<e;k++)kill[y*W+k]=1}x=e}
+  const vl=[];   // vertical lines found (kept so side notes can be told from the menu's own first column)
+  for(let x=0;x<W;x++)for(let y=0;y<H;){if(!dark[y*W+x]){y++;continue}let e=y;while(e<H&&dark[e*W+x])e++;if(e-y>=L){const t=thin(y,e,x,false);if(!t)thick+=e-y;if(!thinOnly||t){for(let k=y;k<e;k++)kill[k*W+x]=1;vl.push({x,y0:y,y1:e})}}y=e}
+  cv.vlines=vl;cv.thick=thick/n;   // share of the picture taken by thick dark patches (photos, patterns)
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){let k=0;for(let dy=-1;dy<=1&&!k;dy++)for(let dx=-1;dx<=1;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&yy<H&&xx>=0&&xx<W&&kill[yy*W+xx]){k=1;break}}
+    if(k){const i=(y*W+x)*4;px[i]=px[i+1]=px[i+2]=bg}}
+  g.putImageData(d,0,0);return true}
+/* text rows from the ink: y ranges with dark pixels, separated by empty gaps */
+function inkRows(cv,mh){
+  const g=cv.getContext("2d"),W=cv.width,H=cv.height,px=g.getImageData(0,0,W,H).data,n=W*H;
+  const hist=new Uint32Array(256),lum=new Uint8Array(n);
+  for(let i=0;i<n;i++){const v=(px[i*4]*3+px[i*4+1]*6+px[i*4+2])/10|0;lum[i]=v;hist[v]++}
+  let acc=0,bg=255;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=n*0.1){bg=v;break}}
+  const lim=bg*0.6,prof=new Uint32Array(H);
+  for(let y=0;y<H;y++){let c=0;for(let x=0;x<W;x++)if(lum[y*W+x]<lim)c++;prof[y]=c}
+  const on=y=>prof[y]>Math.max(2,W*0.004),runs=[];
+  for(let y=0;y<H;){if(!on(y)){y++;continue}let e=y;while(e<H&&on(e))e++;
+    const last=runs[runs.length-1];if(last&&y-last.e<mh*0.2)last.e=e;else runs.push({s:y,e});y=e}
+  if(!mh){const rh=runs.map(r=>r.e-r.s).filter(h=>h>=4).sort((a,b)=>a-b);mh=rh[rh.length>>1]||20}
+  const out=[];
+  for(const r of runs){const h=r.e-r.s;if(h<mh*0.45)continue;
+    const k=h>mh*2.2?Math.round(h/(mh*1.35)):1;   // a block of rows that touch: cut it evenly
+    for(let i=0;i<k;i++){const s=r.s+h*i/k,e=r.s+h*(i+1)/k;out.push({cy:(s+e)/2,h:e-s})}}
+  out.lum=lum;out.lim=lim;out.mh=mh;return out}
+/* pieces of one row with the wide empty stretches between letters shortened: 紅　　油　　抄　　手 → 紅油抄手 (a wide gap stays a gap) */
+function squeezeRow(lum,lim,W,y0,y1,bh){
+  const on=new Uint8Array(W);for(let x=0;x<W;x++)for(let y=y0;y<y1;y++)if(lum[y*W+x]<lim){on[x]=1;break}
+  const runs=[];for(let x=0;x<W;){if(!on[x]){x++;continue}let e=x;while(e<W&&on[e])e++;runs.push([x,e]);x=e}
+  if(!runs.length)return [{sx:0,ex:W,dx:0}];
+  // a piece is the ink plus what follows it (faint dots and brackets live there), up to the new gap length
+  const pad=Math.round(bh*0.8),pcs=[];let dx=pad;   // letters touching the edge get missed
+  for(let i=0;i<runs.length;i++){const [s,e]=runs[i],nx=i+1<runs.length?runs[i+1][0]:Math.min(W,e+pad);const gap=nx-e;
+    const single=e-s<=bh*1.4&&i+1<runs.length&&runs[i+1][1]-runs[i+1][0]<=bh*1.4;
+    const keep=gap>bh*2&&!single?Math.round(bh):gap>bh*0.8?Math.round(bh*0.35):gap;
+    pcs.push({sx:s,ex:Math.min(W,e+keep),dx});dx+=e-s+keep}
+  pcs.w=dx+pad;return pcs}
+/* tilt from the ink itself (as scanners do): the angle where dark pixels pile up into the sharpest rows */
+function projSkew(cv){
+  const k=Math.min(1,700/Math.max(cv.width,cv.height)),w=Math.max(1,Math.round(cv.width*k)),h=Math.max(1,Math.round(cv.height*k));
+  const c=document.createElement("canvas");c.width=w;c.height=h;const g=c.getContext("2d");g.drawImage(cv,0,0,w,h);
+  const px=g.getImageData(0,0,w,h).data,n=w*h,lum=new Uint8Array(n),hist=new Uint32Array(256);
+  for(let i=0;i<n;i++){const v=(px[i*4]*3+px[i*4+1]*6+px[i*4+2])/10|0;lum[i]=v;hist[v]++}
+  let acc=0,bg=255;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=n*0.1){bg=v;break}}
+  const xs=[],ys=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(lum[y*w+x]<bg*0.6){xs.push(x);ys.push(y)}
+  if(xs.length<200||xs.length>n*0.35)return 0;
+  const step=Math.max(1,Math.floor(xs.length/60000)),bins=new Float64Array(h*2+w);
+  const score=a=>{const t=Math.tan(a*Math.PI/180);bins.fill(0);for(let i=0;i<xs.length;i+=step){const b=Math.round(ys[i]-xs[i]*t+w);if(b>=0&&b<bins.length)bins[b]++}
+    let s=0;for(let i=0;i<bins.length;i++)s+=bins[i]*bins[i];return s};
+  const s0=score(0);let best=0,bs=s0;
+  for(let a=-6;a<=6.001;a+=0.25){const v=score(a);if(v>bs){bs=v;best=a}}
+  for(let a=best-0.2;a<=best+0.2001;a+=0.05){const v=score(a);if(v>bs){bs=v;best=a}}
+  return bs>s0*1.15?best:0}
+/* how tilted the text rows are (degrees, + = going down to the right): the angle where the words fall into the fewest rows */
+function skewOf(all){
+  // only ordinary horizontal lines (words strung top to bottom by mistake would mislead)
+  const hs=all.map(l=>l.h).sort((a,b)=>a-b),mh=hs[hs.length>>1]||1;
+  const ls=all.filter(l=>l.h<=mh*1.8&&l.w>=l.h*0.8);
+  if(ls.length<4)return 0;
+  const ang=ls.filter(l=>l.a!=null&&l.w>1.5*l.h).map(l=>l.a).sort((a,b)=>a-b),said=ang.length>=3?ang[ang.length>>1]:null;
+  // how badly words on the same row disagree in height once the picture is turned by a (smaller is better)
+  const bad=a=>{const t=Math.tan(a*Math.PI/180);let sum=0;
+    const bs=ocrBands(ls.map(l=>({...l,y:l.y-(l.x+l.w/2)*t})));
+    for(const b of bs){for(const x of b.items)sum+=Math.abs(x.cy-b.cy)/x.h}
+    return sum/ls.length+0.5*bs.length/ls.length};
+  const b0=bad(0);let best=0,bb=b0;
+  for(let a=-8;a<=8.001;a+=0.25){const v=bad(a);if(v<bb-1e-9){bb=v;best=a}}
+  for(let a=best-0.2;a<=best+0.2001;a+=0.05){const v=bad(a);if(v<bb-1e-9){bb=v;best=a}}
+  // only when turning lines rows up clearly better, not by luck
+  return bb<b0*0.8&&(said==null||Math.abs(said-best)<=3)?best:0}
+/* read a menu picture. Grid menus with spaced letters get read row by row, so letters can't be strung together top to bottom */
+/* busy backgrounds (flowers, wood, a photo under the text): the print has a colour of its own. Colours found far more inside the
+   read lines than right around them are the print; paint those black and everything else white. */
+function keyText(cv,ls){
+  const W=cv.width,H=cv.height,g=cv.getContext("2d"),im=g.getImageData(0,0,W,H),d=im.data;
+  const bin=i=>((d[i]>>4)<<8)|((d[i+1]>>4)<<4)|(d[i+2]>>4);
+  const inH=new Float64Array(4096),outH=new Float64Array(4096);let used=0;
+  for(const l of ls){if(!l.text||l.h==null||l.w<l.h*1.2)continue;
+    const x0=Math.max(0,Math.round(l.x)),y0=Math.max(0,Math.round(l.y)),x1=Math.min(W,Math.round(l.x+l.w)),y1=Math.min(H,Math.round(l.y+l.h));
+    const m=Math.round(l.h*0.7),X0=Math.max(0,x0-m),Y0=Math.max(0,y0-m),X1=Math.min(W,x1+m),Y1=Math.min(H,y1+m);
+    const st=Math.max(1,Math.floor(l.h/14)),a=new Float64Array(4096),b=new Float64Array(4096);let na=0,nb=0;
+    for(let y=Y0;y<Y1;y+=st)for(let x=X0;x<X1;x+=st){const k=bin((y*W+x)*4);if(x>=x0&&x<x1&&y>=y0&&y<y1){a[k]++;na++}else{b[k]++;nb++}}
+    if(!na||!nb)continue;used++;for(let k=0;k<4096;k++){inH[k]+=a[k]/na;outH[k]+=b[k]/nb}}
+  if(used<3)return false;
+  // smooth over neighbouring colours (edges of letters blend)
+  const sm=h=>{const o=new Float64Array(4096);for(let r=0;r<16;r++)for(let gg=0;gg<16;gg++)for(let bb=0;bb<16;bb++){let s=0;
+      for(let dr=-1;dr<=1;dr++)for(let dg=-1;dg<=1;dg++)for(let db=-1;db<=1;db++){const R=r+dr,G=gg+dg,Bb=bb+db;if(R<0||G<0||Bb<0||R>15||G>15||Bb>15)continue;s+=h[(R<<8)|(G<<4)|Bb]*(dr||dg||db?0.5:1)}
+      o[(r<<8)|(gg<<4)|bb]=s}return o};
+  const I=sm(inH),O=sm(outH),tot=I.reduce((a,b)=>a+b,0)/4096;
+  const text=new Uint8Array(4096);let any=0;
+  for(let k=0;k<4096;k++)if(I[k]>tot*0.5&&I[k]>O[k]*2.2){text[k]=1;any++}
+  if(!any)return false;
+  for(let i=0;i<d.length;i+=4){const v=text[bin(i)]?0:255;d[i]=d[i+1]=d[i+2]=v}
+  g.putImageData(im,0,0);return true}
+/* read a menu photo. Over a busy background (flowers, wood, a photo under the print) the usual reading wipes dark patches together with
+   the print on them, so read it again erasing only thin table lines, and once more with just the print's own colour; keep the best */
+async function ocrMenu(plug,dataUrl,progress=()=>{},opt={}){
+  const o=Object.assign({},opt),base=await ocrMenu1(plug,dataUrl,progress,o);
+  if(opt.debug)Object.assign(opt,{why:o.why,pick:o.pick,tilt:o.tilt,log:o.log});
+  if(opt.noKey||!o.cv0||!o.ls)return base;
+  const parse=opt.parse||(typeof parseMenu==="function"?parseMenu:null);if(!parse)return base;
+  const thick=o.thick||0;if(opt.debug)opt.key={thick:+thick.toFixed(3)};
+  if(thick<(opt.thickMin==null?0.3:opt.thickMin))return base;
+  const sb=menuScore(base,parse);let best=base,bs=sb;
+  const o2=Object.assign({},opt,{thinLines:true}),t2=await ocrMenu1(plug,dataUrl,()=>{},o2),s2=menuScore(t2,parse);
+  if(s2>bs*1.05){best=t2;bs=s2}
+  let sk=0;
+  if(o2.cv&&o2.ls&&keyText(o2.cv,o2.ls)){try{const r=await plug.recognize({image:o2.cv.toDataURL("image/jpeg",0.92)});
+    const ls=(r.lines||[]).filter(l=>l.text&&l.h!=null);
+    if(ls.length){const rowsT=ocrRows(r),layT=layoutText(ls),a=menuScore(rowsT,parse),b=menuScore(layT,parse),kt=b>a*1.15?layT:rowsT;sk=Math.max(a,b);if(sk>bs*1.1){best=kt;bs=sk}}}catch(e){}}
+  if(opt.debug)Object.assign(opt.key,{base:sb,thin:s2,keyed:sk});
+  return best}
+async function ocrMenu1(plug,dataUrl,progress=()=>{},opt={}){
+  const im=new Image();im.src=dataUrl;await im.decode();
+  let W=im.naturalWidth,H=im.naturalHeight,cv=document.createElement("canvas");cv.width=W;cv.height=H;
+  let g=cv.getContext("2d");g.drawImage(im,0,0);
+  const turn=deg=>{const rad=-deg*Math.PI/180,c=Math.abs(Math.cos(rad)),s=Math.abs(Math.sin(rad));
+    const W2=Math.round(W*c+H*s),H2=Math.round(W*s+H*c),nc=document.createElement("canvas");nc.width=W2;nc.height=H2;const ng=nc.getContext("2d");
+    ng.fillStyle="#fff";ng.fillRect(0,0,W2,H2);ng.translate(W2/2,H2/2);ng.rotate(rad);ng.drawImage(im,-W/2,-H/2);ng.setTransform(1,0,0,1,0,0);
+    cv=nc;g=ng;W=W2;H=H2};
+  // tilted photo: the angle at which the ink lines up in rows (table lines and text alike)
+  const inkTilt=projSkew(cv);let turned=Math.abs(inkTilt)>=0.4;if(turned)turn(inkTilt);
+  const keep=()=>{const c=document.createElement("canvas");c.width=cv.width;c.height=cv.height;c.getContext("2d").drawImage(cv,0,0);opt.cv0=c};
+  keep();eraseLines(cv,opt.thinLines);opt.thick=cv.thick||0;
+  let r1=await plug.recognize({image:cv.toDataURL("image/jpeg",0.92)});
+  // a tilted photo: turn it straight and read again, so names and prices stay on the same row
+  const tilt=turned?0:skewOf((r1.lines||[]).filter(l=>l.text&&l.h!=null));
+  if(Math.abs(tilt)>0.7){turn(tilt);keep();eraseLines(cv,opt.thinLines);r1=await plug.recognize({image:cv.toDataURL("image/jpeg",0.92)})}
+  if(opt.debug)opt.tilt=[inkTilt,tilt];
+  const ls=(r1.lines||[]).filter(l=>l.text&&l.h!=null);
+  // line height from lines that lie flat (words strung top to bottom would mislead)
+  const hs=ls.filter(l=>l.w>=l.h).map(l=>l.h).sort((a,b)=>a-b);
+  const tall=l=>l.h>2.2*mh&&l.h>1.6*l.w;
+  // a few lines only, or blocks of text far taller than a line: the reader got lost, go row by row
+  let ink=inkRows(cv,hs.length>=2?hs[hs.length>>1]:0);
+  var mh=hs.length>=2?hs[hs.length>>1]:ink.mh;{const c=document.createElement("canvas");c.width=cv.width;c.height=cv.height;c.getContext("2d").drawImage(cv,0,0);opt.cv=c}opt.ls=ls;
+  const talls=ls.filter(tall),blobs=ls.filter(l=>l.h>2.5*mh&&!tall(l));
+  const dense=ls.length>=80&&talls.length<ls.length*0.08;
+  const lost=!dense&&ink.length>=4&&ocrBands(ls.filter(l=>l.h<=1.8*mh)).length<ink.length*0.6;
+  if(opt.debug)opt.why={n:ls.length,mh,ink:ink.length,talls:talls.length,blobs:blobs.length,lost,lines:ls.map(l=>[l.text,l.x,l.y,l.w,l.h])};
+  let quick=null;const parse0=opt.parse||(typeof parseMenu==="function"?parseMenu:null);
+  if(dense||(!talls.length&&!blobs.length&&!lost)){
+    // rows or cards: keep whichever reading finds more dishes
+    const rowsT=ocrRows(r1);if(!parse0)return rowsT;
+    const layT=layoutText(ls),a=menuScore(rowsT,parse0),b=menuScore(layT,parse0);if(opt.debug)opt.pick={rows:a,layout:b};
+    quick=b>a*1.15?layT:rowsT;
+    // a dense table whose letter-spaced names were read top to bottom (several columns of first letters): also read it row by row, keep the better
+    if(!(dense&&talls.length>=3))return quick}
+  const flat=ls.filter(l=>!tall(l)&&l.h<=2.5*mh);
+  // notes written top to bottom at the edge of the menu (nothing runs through them, nothing beside them on one side): blank them out
+  const inTall=l=>talls.some(t=>l.x>=t.x-6&&l.x+l.w<=t.x+t.w+6&&l.y>=t.y-6&&l.y+l.h<=t.y+t.h+6);
+  const cjkShare=t=>{const c=(String(t).match(/[\u3400-\u9fff]/g)||[]).length,o=(String(t).match(/[A-Za-z0-9]/g)||[]).length;return c+o?c/(c+o):0};
+  const notes=talls.filter(t=>{if(cjkShare(t.text)<0.6)return false;
+    const by=ls.filter(l=>l!==t&&l.y<t.y+t.h&&l.y+l.h>t.y&&!(!tall(l)&&inTall(l)));
+    const inside=by.filter(l=>!tall(l)&&l.x<t.x+t.w-2&&l.x+l.w>t.x+2&&Math.min(l.y+l.h/2-t.y,t.y+t.h-l.y-l.h/2)>1.5*mh);
+    if(inside.length>Math.max(1,t.h/mh/1.3*0.25))return false;
+    const leftEmpty=!by.some(l=>l.x+l.w/2<t.x),rightEmpty=!by.some(l=>l.x+l.w/2>t.x+t.w);if(!leftEmpty&&!rightEmpty)return false;
+    // a ruled line must stand between the note and the menu
+    const fl=by.filter(l=>!tall(l)),fb=fl.length?fl:by;
+    const side=leftEmpty?fb.filter(l=>l.x>=t.x+t.w-4).map(l=>l.x):fb.filter(l=>l.x+l.w<=t.x+4).map(l=>l.x+l.w);
+    const near=side.length?(leftEmpty?Math.min(...side):Math.max(...side)):null;if(near==null)return true;
+    const [a,b]=leftEmpty?[t.x+t.w-2,near+2]:[near-2,t.x+2];
+    return (cv.vlines||[]).some(v=>v.x>=a&&v.x<=b&&Math.min(v.y1,t.y+t.h)-Math.max(v.y0,t.y)>=t.h*0.6)});
+  g.fillStyle="#fff";for(const t of notes)g.fillRect(t.x-3,t.y-3,t.w+6,t.h+6);
+  const inNote=l=>notes.some(t=>l.x>=t.x-6&&l.x+l.w<=t.x+t.w+6&&l.y>=t.y-6&&l.y+l.h<=t.y+t.h+6);
+  // rows: where the ink is (table lines already gone), plus any row the first read found that the ink missed
+  if(notes.length)ink=inkRows(cv,mh);
+  const bands=ink;
+  for(const b of ocrBands(flat.filter(l=>!inNote(l))))if(!bands.some(x=>Math.abs(x.cy-b.cy)<Math.max(x.h,b.h)*0.5))bands.push(b);
+  bands.sort((a,b)=>a.cy-b.cy);
+  const out=[],CH=opt.ch||6,gap=Math.round(mh*3),SC=opt.sc||Math.max(1,Math.min(2.5,2400/W)),SX=SC*(opt.sx||1);
+  for(let i0=0;i0<bands.length;i0+=CH){
+    progress(Math.min(bands.length,i0+CH),bands.length);
+    const cr=bands.slice(i0,i0+CH).map(b=>{const half=Math.max(b.h,mh)*0.85;return {b,y0:Math.max(0,Math.round(b.cy-half)),y1:Math.min(H,Math.round(b.cy+half)),items:[]}});
+    let SH=gap;for(const c of cr){c.oy=SH;SH+=c.y1-c.y0+gap;
+      c.pcs=opt.squeeze===false?Object.assign([{sx:0,ex:W,dx:0}],{w:W}):squeezeRow(bands.lum,bands.lim,W,c.y0,c.y1,Math.max(c.b.h,mh))}
+    const SW=Math.max(...cr.map(c=>c.pcs.w||W));
+    const sc=document.createElement("canvas");sc.width=Math.round(SW*SX);sc.height=Math.round(SH*SC);const sg=sc.getContext("2d");
+    sg.fillStyle="#fff";sg.fillRect(0,0,sc.width,sc.height);
+    for(const c of cr)for(const q of c.pcs)sg.drawImage(cv,q.sx,c.y0,q.ex-q.sx,c.y1-c.y0,q.dx*SX,c.oy*SC,(q.ex-q.sx)*SX,(c.y1-c.y0)*SC);
+    const r=await plug.recognize({image:sc.toDataURL("image/jpeg",0.92)});
+    for(const l of r.lines||[]){if(!l.text||l.h==null)continue;const cy=(l.y+l.h/2)/SC,c=cr.find(c=>cy>=c.oy-gap/2&&cy<c.oy+c.y1-c.y0+gap/2);
+      if(!c||l.h/SC>Math.max(c.b.h,mh)*1.8||Math.abs(cy-(c.oy+c.b.cy-c.y0))>Math.max(c.b.h,mh)*0.6)continue;c.items.push({text:l.text,x:l.x/SX,y:l.y/SC-c.oy+c.y0,w:l.w/SX,h:l.h/SC})}
+    for(const c of cr)out.push(rowText(c.items));
+    if(opt.debug)(opt.log=opt.log||[{mh,notes,talls,vl:[...new Set((cv.vlines||[]).filter(v=>v.y1-v.y0>100).map(v=>v.x+":"+v.y0+"-"+v.y1))].slice(0,40)}]).push(...cr.map(c=>({cy:Math.round(c.b.cy),h:c.b.h,t:c.items.map(x=>x.text).join("|")})))}
+  const bandT=out.filter(Boolean).join("\n");
+  if(quick!=null){const sq=menuScore(quick,parse0),sb=menuScore(bandT,parse0);if(opt.debug)opt.pick=Object.assign(opt.pick||{},{band:sb});return sb>sq?bandT:quick}
+  return bandT}
+/*OCR-END*/
+/* ---------- PaddleOCR (PP-OCRv5) running in the page: the reader of the web version, and a second reader in the APK ----------
+   The same steps as RapidOCR (which the tests were measured with): find the text boxes (DB), then read each box (CTC).
+   Model and runtime files are in ocr/ (see ocr/README.md). Nothing is sent anywhere. */
+const PADDLE_DIR="ocr/";
+const paddleOk=()=>STANDALONE&&!NATIVE&&typeof WebAssembly==="object";
+let paddleP=null;
+function paddleLoad(){
+  if(paddleP)return paddleP;
+  paddleP=(async()=>{
+    const base=new URL(PADDLE_DIR,location.href).href,get=async(f,how)=>{const r=await fetch(base+f);if(!r.ok)throw new Error(f);return r[how]()};
+    if(!window.ort)await new Promise((ok,bad)=>{const sc=document.createElement("script");sc.src=base+"ort.wasm.min.js";sc.onload=ok;sc.onerror=()=>bad(new Error("ort"));document.head.appendChild(sc)});
+    // the runtime's loader is a module: hand it over as one, whatever file type the server says it is
+    const mjs=await get("ort-wasm-simd-threaded.mjs","text");
+    ort.env.wasm.wasmPaths={mjs:URL.createObjectURL(new Blob([mjs],{type:"text/javascript"})),wasm:base+"ort-wasm-simd-threaded.wasm"};
+    ort.env.wasm.numThreads=self.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||1):1;
+    const o={executionProviders:["wasm"],graphOptimizationLevel:"all"};
+    const det=await ort.InferenceSession.create(base+"ppocrv5_det.onnx",o),rec=await ort.InferenceSession.create(base+"ppocrv5_rec.onnx",o);
+    const L=(await get("ppocrv5_dict.txt","text")).split("\n").map(l=>l.replace(/\r$/,""));if(L.length&&L[L.length-1]==="")L.pop();
+    return {det,rec,chars:["blank",...L," "]}})();
+  paddleP.catch(()=>{paddleP=null});
+  return paddleP}
+const cvOf=(w,h)=>{const c=document.createElement("canvas");c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
+// pixels -> planes of B, G, R scaled to -1..1, into a buffer whose rows are padW wide (the rest stays 0)
+function paddlePlanes(c,data,off,padW){const W=c.width,H=c.height,px=c.getContext("2d").getImageData(0,0,W,H).data,pl=H*padW;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4,j=off+y*padW+x;data[j]=px[i+2]/127.5-1;data[j+pl]=px[i+1]/127.5-1;data[j+2*pl]=px[i]/127.5-1}}
+/* where the text is: boxes in the picture's own pixels */
+async function paddleBoxes(P,img){
+  const w=img.width,h=img.height;let pad=0,src=img;
+  if(h<=30||w/h>8){const nh=Math.max(Math.floor(w/8),30)*2;pad=Math.floor(Math.abs(nh-h)/2);src=cvOf(w,h+2*pad);const g=src.getContext("2d");g.fillStyle="#000";g.fillRect(0,0,src.width,src.height);g.drawImage(img,0,pad)}
+  const W0=src.width,H0=src.height,mn=Math.min(W0,H0),ratio=mn<736?736/mn:1;
+  const rw=Math.max(32,Math.round(Math.floor(W0*ratio)/32)*32),rh=Math.max(32,Math.round(Math.floor(H0*ratio)/32)*32);
+  const r=cvOf(rw,rh);r.getContext("2d").drawImage(src,0,0,rw,rh);
+  const data=new Float32Array(3*rw*rh);paddlePlanes(r,data,0,rw);
+  const out=await P.det.run({[P.det.inputNames[0]]:new ort.Tensor("float32",data,[1,3,rh,rw])}),pred=out[P.det.outputNames[0]].data;
+  const n=rw*rh,bin=new Uint8Array(n),m=new Uint8Array(n);for(let i=0;i<n;i++)bin[i]=pred[i]>0.3?1:0;
+  for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){const i=y*rw+x;m[i]=bin[i]||(x&&bin[i-1])||(y&&bin[i-rw])||(x&&y&&bin[i-rw-1])?1:0}
+  const seen=new Uint8Array(n),st=new Int32Array(n),pix=new Int32Array(n),fx=W0/rw,fy=H0/rh,boxes=[];
+  for(let s0=0;s0<n&&boxes.length<1000;s0++){if(!m[s0]||seen[s0])continue;let sp=0,np=0;st[sp++]=s0;seen[s0]=1;let x0=rw,x1=0,y0=rh,y1=0,sx=0,sy=0;
+    while(sp){const i=st[--sp],x=i%rw,y=(i-x)/rw;pix[np++]=i;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=rw||yy>=rh)continue;const j=yy*rw+xx;if(m[j]&&!seen[j]){seen[j]=1;st[sp++]=j}}}
+    // the slant of the line (main axis of its pixels) and its true size along and across it, like OpenCV's minAreaRect
+    const mx=sx/np,my=sy/np;let cxx=0,cyy=0,cxy=0;for(let q=0;q<np;q++){const i=pix[q],x=i%rw-mx,y=(i-i%rw)/rw-my;cxx+=x*x;cyy+=y*y;cxy+=x*y}
+    let th=0.5*Math.atan2(2*cxy,cxx-cyy);if(th>Math.PI/4)th-=Math.PI/2;else if(th<-Math.PI/4)th+=Math.PI/2;   // the nearer of the two axes to horizontal
+    {const tr=cxx+cyy,df=Math.sqrt((cxx-cyy)**2+4*cxy*cxy),l1=(tr+df)/2,l2=Math.max(1e-9,(tr-df)/2);if(l1/l2<9)th=0}   // a blob about as tall as wide has no direction
+    const co=Math.cos(th),si=Math.sin(th);let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;
+    for(let q=0;q<np;q++){const i=pix[q],x=i%rw,y=(i-x)/rw,u=x*co+y*si,v=-x*si+y*co;if(u<u0)u0=u;if(u>u1)u1=u;if(v<v0)v0=v;if(v>v1)v1=v}
+    const bw=u1-u0,bh=v1-v0;if(Math.min(bw,bh)<3)continue;
+    let sum=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)sum+=pred[y*rw+x];if(sum/((x1-x0+1)*(y1-y0+1))<0.5)continue;
+    const d=bw*bh*2/(2*(bw+bh));if(Math.min(bw,bh)+2*d<5)continue;   // grow the box as RapidOCR does (unclip 2.0)
+    const X0=Math.max(0,Math.min(W0,Math.round((x0-d)*fx))),X1=Math.max(0,Math.min(W0,Math.round((x1+d)*fx))),Y0=Math.max(0,Math.min(H0,Math.round((y0-d)*fy))),Y1=Math.max(0,Math.min(H0,Math.round((y1+d)*fy)));
+    if(X1-X0<=3||Y1-Y0<=3)continue;boxes.push({x0:X0,x1:X1,y0:Y0,y1:Y1,a:th*180/Math.PI})}
+  boxes.sort((a,b)=>Math.abs(a.y0-b.y0)<10?a.x0-b.x0:a.y0-b.y0);
+  return {boxes,src,pad}}
+/* read each box: letters with their columns, so each letter gets a place too */
+async function paddleRead(P,src,boxes){
+  const it=boxes.map(b=>{const w=b.x1-b.x0,h=b.y1-b.y0;let c=cvOf(w,h);c.getContext("2d").drawImage(src,b.x0,b.y0,w,h,0,0,w,h);let rot=false;
+    if(h/w>=1.5){const r=cvOf(h,w),g=r.getContext("2d");g.translate(0,w);g.rotate(-Math.PI/2);g.drawImage(c,0,0);c=r;rot=true}   // written top to bottom
+    return {b,c,rot,ratio:c.width/c.height}});
+  const order=it.map((_,i)=>i).sort((a,b)=>it[a].ratio-it[b].ratio),res=new Array(it.length);
+  const BATCH=window.PADDLE_BATCH||1;   // one line at a time: no time spent on the padding a batch of different widths needs
+  for(let s0=0;s0<order.length;s0+=BATCH){const idx=order.slice(s0,s0+BATCH);let mr=320/48;for(const i of idx)mr=Math.max(mr,it[i].ratio);
+    const W=Math.floor(48*mr),data=new Float32Array(idx.length*3*48*W);
+    idx.forEach((i,k)=>{const rw=Math.min(W,Math.ceil(48*it[i].ratio)),r=cvOf(rw,48);r.getContext("2d").drawImage(it[i].c,0,0,rw,48);it[i].rw=rw;paddlePlanes(r,data,k*3*48*W,W)});
+    const out=await P.rec.run({[P.rec.inputNames[0]]:new ort.Tensor("float32",data,[idx.length,3,48,W])}),o=out[P.rec.outputNames[0]],T=o.dims[1],C=o.dims[2],pr=o.data;
+    idx.forEach((i,k)=>{let txt="",sum=0,cnt=0,prev=-1;const cols=[];
+      for(let t=0;t<T;t++){let bi=0,bv=-1;const off=(k*T+t)*C;for(let c=0;c<C;c++){const v=pr[off+c];if(v>bv){bv=v;bi=c}}
+        if(bi!==prev&&bi!==0){const ch=P.chars[bi]||"";txt+=ch;sum+=bv;cnt++;cols.push([ch,t])}prev=bi}
+      res[i]={text:txt,score:cnt?sum/cnt:0,cols,T,W}})}
+  return it.map((x,i)=>({...x,...res[i]}))}
+async function paddleRecognize(dataUrl){
+  const P=await paddleLoad();
+  const im=new Image();im.src=dataUrl;await im.decode();
+  let W=im.naturalWidth,H=im.naturalHeight,k=1;if(Math.max(W,H)>2000)k=2000/Math.max(W,H);else if(Math.min(W,H)<30)k=30/Math.min(W,H);
+  const img=cvOf(W*k,H*k);img.getContext("2d").drawImage(im,0,0,img.width,img.height);
+  const {boxes,src,pad}=await paddleBoxes(P,img);if(!boxes.length)return {lines:[]};
+  const lines=[];
+  for(const r of await paddleRead(P,src,boxes)){if(!r.text.trim()||r.score<0.5)continue;
+    const b=r.b,x=b.x0/k,y=(b.y0-pad)/k,w=(b.x1-b.x0)/k,h=(b.y1-b.y0)/k,L={text:r.text,x,y,w,h,a:b.a||0};
+    if(!r.rot&&r.cols.length){const px=w/(r.rw||r.W),cw=r.W/r.T;   // a letter's column back to the picture
+      L.els=r.cols.map(([ch,t],j)=>{const cx=x+(t+0.5)*cw*px,nx=j+1<r.cols.length?x+(r.cols[j+1][1]+0.5)*cw*px:cx+h;return {t:ch,x:cx-Math.min(h,nx-cx)*0.45,y,w:Math.max(1,Math.min(h,nx-cx)*0.9),h}})}
+    lines.push(L)}
+  return {lines}}
+const paddlePlug={recognize:async({image})=>paddleRecognize(image)};
+// APK: also read with PaddleOCR, run natively by the app (PaddleOcr.java, several cores), and keep the better reading
+const PADDLE_SECOND=true;
+const nativePaddle={recognize:o=>OCR().recognize({...o,engine:"paddle"})};
+/* ---------- Claude reads the menu photo ----------
+   claude.ai: on the viewer's own Claude account (no key). APK / web: through the person's own relay server
+   (ai-proxy/), which holds the API key; the app keeps only its address and pass code on this device. */
+const AI_URL_KEY="whatToEat.aiUrl",AI_CODE_KEY="whatToEat.aiCode";
+const aiProxy=()=>{const u=String(LS(AI_URL_KEY)||"").trim();return /^https:\/\/\S+$/.test(u)?u:""};
+const aiReady=()=>!!((sampleFn&&aiImgCaps)||aiProxy());
+const canPhoto=()=>!!(OCR()||aiReady()||paddleOk());
+const AI_PROMPT=n=>`${n>1?`這 ${n} 張圖是同一份餐廳菜單切成的幾塊（相鄰的塊有重疊，重疊處的同一道菜只列一次）。`:"這張圖是一份餐廳菜單。"}
+請列出菜單上所有可以點的品項和價格。
+
+規則：
+- 只回覆一個 JSON 陣列，每一項是 {"n": 品名, "p": 價格}，不要其他文字。
+- 品名照菜單上的原文（繁體中文），不要翻譯或改寫；價格只寫數字（新台幣）。
+- 同一道菜有不同份量或尺寸的價格，每個尺寸各列一項，尺寸寫在品名後面的全形括號裡，例如「牛丼（中碗）」「紅茶（大）」。
+- 套餐、單點、飲料、加點都要列。電話、地址、營業時間、點餐號碼、說明文字不要列。
+- 看不清楚的字不要猜；整道菜都看不清楚就略過。
+
+範例：[{"n":"牛丼（中碗）","p":89},{"n":"牛丼（大碗）","p":119},{"n":"味噌湯","p":35}]`;
+/* the platform shrinks each picture to about 1.2 megapixels: cut a big photo into overlapping pieces so small print stays readable */
+async function aiPieces(dataUrl,maxCount){
+  const im=new Image();im.src=dataUrl;await im.decode();const W=im.naturalWidth,H=im.naturalHeight,MP=1.2e6,want=Math.max(1,Math.min(maxCount||1,4));
+  let nx=1,ny=1;
+  for(;;){if(W*H/(nx*ny)<=MP*1.3)break;const tx=H/ny>=W/nx?nx:nx+1,ty=H/ny>=W/nx?ny+1:ny;if(tx*ty>want)break;nx=tx;ny=ty}
+  const ov=0.06,blobs=[];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const x0=Math.max(0,Math.round(W*(i/nx-ov))),x1=Math.min(W,Math.round(W*((i+1)/nx+ov))),y0=Math.max(0,Math.round(H*(j/ny-ov))),y1=Math.min(H,Math.round(H*((j+1)/ny+ov)));
+    const c=document.createElement("canvas");c.width=x1-x0;c.height=y1-y0;c.getContext("2d").drawImage(im,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);
+    blobs.push(await new Promise(r=>c.toBlob(r,"image/jpeg",0.9)))}
+  return blobs}
+/* what came back: keep only believable dishes */
+function aiItems(r){const out=[],seen=new Set();
+  for(const x of Array.isArray(r)?r:Array.isArray(r&&r.items)?r.items:[]){if(!x||typeof x!=="object")continue;
+    const n=String(x.n||x.name||"").replace(/\s+/g," ").trim().slice(0,40),p=Math.round(Number(String(x.p??x.price??"").replace(/[^\d.]/g,"")));
+    if(!n||!/[\u3400-\u9fffA-Za-z]/.test(n)||!(p>0&&p<20000))continue;const k=n+"|"+p;if(seen.has(k))continue;seen.add(k);out.push({n,p})}
+  return out}
+const blobB64=b=>new Promise((ok,bad)=>{const f=new FileReader();f.onload=()=>ok(String(f.result).split(",")[1]);f.onerror=bad;f.readAsDataURL(b)});
+async function aiReadMenu(dataUrl){
+  if(sampleFn&&aiImgCaps){const blobs=await aiPieces(dataUrl,aiImgCaps.maxCount);
+    return aiItems(await sampleFn.json(AI_PROMPT(blobs.length),{images:blobs}))}
+  const u=aiProxy();if(!u)throw {code:"no_ai"};
+  const blobs=await aiPieces(dataUrl,4),images=await Promise.all(blobs.map(blobB64));
+  let res;try{res=await fetch(u,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({code:String(LS(AI_CODE_KEY)||""),images})})}catch(e){throw {code:"offline"}}
+  if(res.status===401||res.status===403)throw {code:"bad_code"};
+  if(res.status===429)throw {code:"rate_limited"};
+  if(!res.ok)throw {code:"upstream_error"};
+  return aiItems(await res.json())}
+const AI_ERR={not_granted:"你沒有允許這個頁面使用 Claude，改用下面的方法。",sampling_disabled:"這個帳號不能使用 Claude 看圖。",rate_limited:"Claude 現在太忙或用量到了上限，等一下再試。",
+  bad_code:"Claude 辨識服務的通行碼不對，到「喜好」頁檢查。",offline:"連不上 Claude 辨識服務，檢查網路或「喜好」頁的服務網址。",image_rejected:"這張圖片 Claude 打不開，換一張試試。",refused:"Claude 沒辦法辨識這張圖。"};
+async function readMenuImage(file){
+  const c=menuCtx;if(!file||!c)return;
+  const say=(t,quiet)=>{const m=$("#m-msg");if(m)m.textContent=t;else if(!quiet&&t)toast(t)};
+  const kit=OCR(),plug=kit||(paddleOk()?paddlePlug:null);if(!plug&&!aiReady()){say("這個版本不能辨識圖片，請改用 APK，或把菜單文字貼上。");return}
+  let img;try{img=await cropImage(file)}catch(e){say("這張圖片打不開，換一張試試。");return}
+  if(!img)return;
+  document.querySelectorAll("#m-photo,#m-pick").forEach(b=>b.classList.add("busy"));
+  if(aiReady()){say("Claude 正在看菜單…（大約半分鐘）");
+    try{const got=await aiReadMenu(img);
+      if(got.length>=2){const text=got.map(x=>x.n+" "+x.p).join("\n");
+        const nm=$("#m-name");if(nm)c.name=nm.value.trim();
+        const ta=$("#m-text");c.text=(ta?ta.value:(c.text||"")).trim();c.text=(c.text?c.text+"\n":"")+text;
+        const list=parseMenu(c.text);c.items=menuItems(list);if(c.place){MENUS[c.place.id]={name:c.place.n,items:list,at:Date.now()};saveMenus()}
+        c.editing=false;replan();render(true);toast(`Claude 從圖片認出 ${got.length} 項，有錯可以按「修改菜單」`);
+        document.querySelectorAll("#m-photo,#m-pick").forEach(b=>b.classList.remove("busy"));return}
+      if(!plug){say("Claude 在這張圖裡找不到有價格的品項，換一張清楚一點、正面拍的試試。");document.querySelectorAll("#m-photo,#m-pick").forEach(b=>b.classList.remove("busy"));return}}
+    catch(e){const code=e&&e.code;
+      if(code==="not_granted"||code==="sampling_disabled"||code==="not_declared"||code==="capability_disabled"||code==="images_unavailable")aiImgCaps=null;
+      if(!plug){say(AI_ERR[code]||"Claude 辨識失敗，再試一次，或把菜單文字貼上。");document.querySelectorAll("#m-photo,#m-pick").forEach(b=>b.classList.remove("busy"));return}
+      toast((AI_ERR[code]||"Claude 辨識失敗")+"　改用手機自己辨識")}}
+  say(!kit&&!paddleP?"第一次使用要載入辨識模型（約 36MB），請稍等…":"辨識中…");
+  try{
+    if(!kit)await paddleLoad();
+    let text=applyLearned((await ocrMenu(plug,img,(k,n)=>say(`辨識中…（${k}/${n}）`,true))).trim()).trim();
+    // APK: a second reader (PaddleOCR) does better on some menus (busy backgrounds, dense posters); keep whichever finds more dishes
+    if(kit&&PADDLE_SECOND){say("用第二套辨識比對中…",true);
+      try{const t2=applyLearned((await ocrMenu(nativePaddle,img,(k,n)=>say(`比對中…（${k}/${n}）`,true))).trim()).trim();
+        if(menuScore(t2,parseMenu)>menuScore(text,parseMenu)*1.1)text=t2}catch(e){}}
+    if(!text){say("這張圖認不出文字，換一張清楚一點、正面拍的試試。");return}
+    const nm=$("#m-name");if(nm)c.name=nm.value.trim();
+    const ta=$("#m-text");c.text=(ta?ta.value:(c.text||"")).trim();c.text=(c.text?c.text+"\n":"")+text;   // another photo adds to this menu
+    c.ocr=(c.ocr?c.ocr+"\n":"")+text;   // what was read, to learn from the person's fixes
+    const list=parseMenu(c.text);
+    if(list.length>=3){c.items=menuItems(list);if(c.place){MENUS[c.place.id]={name:c.place.n,items:list,at:Date.now()};saveMenus()}
+      const many=text.split("\n").length;
+      c.editing=false;replan();render(true);toast(many>=50&&list.length<many/3?`認出 ${list.length} 項。這張菜單字很小，對著沒認到的區塊拍近一點，按「再拍一張」加進來`:`從圖片認出 ${list.length} 項，有錯可以按「修改菜單」`);return}
+    render();$("#m-msg").textContent=list.length?`只認出 ${list.length} 項有價格的，看一下下面的文字，補上價格再按「認出品項，幫我配」。`:"認出文字了，但找不到價格。看一下下面的文字，整理成「品名 價格」再按「認出品項，幫我配」。"}
+  catch(e){say(e&&e.message==="bad_image"?"這張圖片打不開，換一張試試。":"辨識失敗，再試一次，或把菜單文字貼上。")}
+  finally{document.querySelectorAll("#m-photo,#m-pick").forEach(b=>b.classList.remove("busy"))}}
+let menuCtx=null;  // {id,name,place,items,budget,people,sel:Set,editing}
+function openMenu(pl){
+  const saved=pl&&MENUS[pl.id];
+  menuCtx={id:pl?pl.id:"free",name:pl?pl.n:(saved&&saved.name)||"",place:pl,items:saved?menuItems(saved.items):[],budget:+localStorage.getItem("whatToEat.budget")||200,people:1,sel:new Set(),editing:!saved,text:saved?saved.items.map(x=>x.n+" "+x.p).join("\n"):""};
+  if(saved)replan();
+  view="menu";render()}
+function replan(){const c=menuCtx;const idx=planCombo(c.items,c.budget,c.people);c.sel=new Set(idx||[]);c.planned=(idx||[]).slice();c.noMain=!idx}
+/* learn how much this person eats: ordering more than suggested (or the big size) nudges appetite up, less nudges it down */
+function learnAppetite(c,sel){
+  if(!c.planned||!c.planned.length||!sel.length)return;
+  const sum=a=>a.reduce((t,x)=>t+x.p,0),plan=sum(c.planned.map(i=>c.items[i]).filter(Boolean)),got=sum(sel);
+  if(!plan)return;let r=Math.min(1.6,Math.max(0.6,got/plan));
+  if(sel.some(x=>/（大|（L）|（特大/.test(x.n)))r*=1.05;if(sel.some(x=>/（小|（S）/.test(x.n)))r*=0.95;
+  S.appetite=Math.min(1.6,Math.max(0.6,appetite()*(1+0.3*(r-1))))}
+const ROLE_NAME={main:"主食",veg:"青菜",soup:"湯",side:"小菜",drink:"飲料",dessert:"甜點",takeout:"外帶（生鮮、冷凍）"};
+function menuView(){const c=menuCtx;
+  const top=`<header class="top"><div class="hello"><small>${c.place?`${esc(c.place.n)}・${fmtDist(c.place.dist)}`:"已經在店裡"}</small><h1>幫我配餐</h1></div></header>`;
+  if(c.editing)return top+`<div class="card">
+    ${c.place?"":`<label class="f">店名（選填）<input type="text" id="m-name" value="${esc(c.name)}" placeholder="例：巷口麵店" maxlength="30"></label>`}
+    <label class="f">把菜單貼在這裡<span class="sub">從店家網站、外送 App、Google 地圖的菜單，或自己照著牆上的菜單打。一行一項「品名 價格」最好認，例如「牛肉麵 150」「紅茶 小25 大30」。</span>
+    <textarea id="m-text" style="min-height:200px" placeholder="牛肉麵 小140 大160&#10;燙青菜 40&#10;滷蛋 15&#10;酸辣湯 50&#10;無糖綠茶 30">${esc(c.text)}</textarea></label>
+    <div class="card" style="gap:8px;padding:12px 14px;background:var(--surface-2);box-shadow:none">
+      <b style="font-family:var(--display)">沒有文字？用圖片</b>
+      <a class="btn ghost" href="${esc(menuSearchUrl(c))}" target="_blank" rel="noopener" id="m-search">用 Google 搜尋${c.place||c.name?"這家的":""}菜單圖片</a>
+      ${c.place?`<a class="btn line" href="${esc(infoUrl(c.place))}" target="_blank" rel="noopener">在 Google 地圖看這家的菜單</a>`:""}
+      ${canPhoto()?`<span class="small">挑一張最新、清楚的菜單，長按「儲存圖片」或截圖，再回來按下面的「選圖片」。在店裡也可以直接拍。</span>
+      <div class="two"><label class="btn primary" id="m-photo" style="cursor:pointer">拍菜單<input type="file" id="m-cam" accept="image/*" capture="environment" hidden></label>
+      <label class="btn primary" id="m-pick" style="cursor:pointer">選圖片<input type="file" id="m-img" accept="image/*" hidden></label></div>`
+      :`<span class="small">找到菜單圖片後，照著把「品名 價格」打在上面。Android 的 APK 版可以直接拍照或選圖片自動辨識。</span>`}
+    </div>
+    ${c.ocr?`<p class="small" style="margin:0">文字框裡是照片認出來的字。直接在框裡改掉認錯的字，再按「認出品項，幫我配」，App 會記住，下次同樣的錯字自動改好。</p>`:""}
+    ${Object.keys(OCR_LEARN).length?`<p class="small" style="margin:0">已記住 ${Object.keys(OCR_LEARN).length} 個你改過的錯字。<button type="button" class="linkish" id="m-forget">全部忘掉</button></p>`:""}
+    <button class="btn primary" id="m-parse">認出品項，幫我配</button><p class="msg" id="m-msg"></p></div>
+    <button class="btn line" id="m-back">返回</button>`;
+  const sel=[...c.sel].map(i=>c.items[i]).filter(Boolean),total=sel.reduce((a,x)=>a+x.p,0);
+  const h=sel.length?Math.round(sel.reduce((a,x)=>a+x.h,0)/sel.length):3;
+  const why=[];if(hunger==="hungry")why.push("今天很餓，份量多一點");if(hunger==="small")why.push("吃不太下，點少一點");
+  if(sel.some(x=>/（大|（L）/.test(x.n)))why.push("選大份");if(sel.some(x=>/（小|（S）/.test(x.n)))why.push("選小份");
+  if(sel.some(x=>x.role==="veg"))why.push("有青菜");if(sel.some(x=>x.role==="soup"))why.push("配一碗湯");
+  if(junkGuard().on)why.push("最近吃得重，避開炸的");if(S.goal==="muscle"&&sel.some(x=>/蛋|豆|雞|牛|魚/.test(x.n)))why.push("多一點蛋白質");
+  const groups=Object.keys(ROLE_NAME).map(r=>[r,c.items.map((x,i)=>({...x,i})).filter(x=>x.role===r)]).filter(([,a])=>a.length);
+  return top+`<article class="card hero" aria-live="polite">
+    <span class="label">${c.people>1?`${c.people} 個人`:"這樣點"}</span>
+    ${c.noMain?`<p class="empty" style="margin:0">預算 ${c.budget} 元內排不出一份主食，調高預算或自己勾選看看。</p>`:""}
+    <div style="display:grid;gap:6px">${sel.map(x=>`<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span>${esc(x.n)} <span class="small">${ROLE_NAME[x.role]}</span></span><b style="white-space:nowrap">${x.p} 元</b></div>`).join("")||`<span class="small">還沒選任何品項</span>`}</div>
+    <div class="row" style="justify-content:space-between;border-top:2px dashed var(--line);padding-top:8px"><span style="font-family:var(--display)">總共</span><b style="font-size:22px">${total} 元</b></div>
+    <div class="meta">${meter(h)}<span>${total<=c.budget?`預算內，還剩 ${c.budget-total} 元`:`超過預算 ${total-c.budget} 元`}</span></div>
+    ${why.length?`<p class="why">${why.join("、")}。</p>`:""}
+    <div class="actions"><button class="btn primary" id="m-ok">就點這些</button><button class="btn line" id="m-again">換一組</button></div>
+  </article>
+  <div class="card" style="gap:10px">
+    <div class="row" style="gap:10px;flex-wrap:nowrap"><span class="small" style="white-space:nowrap">今天</span>${chipGroup("m-hunger",HUNGER,hunger,false)}</div>
+    <p class="small" style="margin:0">照你平常的食量（${appetiteLabel(appetite())}）${hunger==="hungry"?"多配一點":hunger==="small"?"少配一點":"來配"}。你最後點得比建議多或少，下次會跟著調整。</p>
+    <div class="two"><label class="f">預算（元）<input type="number" id="m-budget" inputmode="numeric" min="30" max="9999" value="${c.budget}"></label>
+    <label class="f">幾個人<select id="m-people">${[1,2,3,4].map(n=>`<option value="${n}"${c.people===n?" selected":""}>${n} 人</option>`).join("")}</select></label></div>
+  </div>
+  <div><h3 style="margin-bottom:8px">整份菜單（點一下加入或拿掉）</h3>
+  ${groups.map(([r,a])=>`<div style="margin-bottom:10px"><span class="small">${ROLE_NAME[r]}</span><div class="row" style="margin-top:4px">${a.map(x=>`<button type="button" class="chip" data-mi="${x.i}" aria-pressed="${c.sel.has(x.i)}">${esc(x.n)} ${x.p}</button>`).join("")}</div></div>`).join("")}
+  </div>
+  ${canPhoto()?`<div class="card" style="gap:8px;padding:12px 14px"><span class="small">菜單很大、少了品項？對著沒認到的那一區拍近一點，會加進這份菜單。</span>
+    <div class="two"><label class="btn line" id="m-photo" style="cursor:pointer">再拍一張<input type="file" id="m-cam" accept="image/*" capture="environment" hidden></label>
+    <label class="btn line" id="m-pick" style="cursor:pointer">再選一張<input type="file" id="m-img" accept="image/*" hidden></label></div></div>`:""}
+  <div class="actions"><button class="btn line" id="m-edit">修改菜單</button><button class="btn line" id="m-back">返回</button></div>
+  <p class="small" style="margin:0">分類和健康度是照品名猜的，不一定準。${c.place?"這家的菜單已經存起來，下次直接用。":""}</p>`}
+function bindMenu(){const c=menuCtx;const on=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
+  on("#m-back",()=>{view="pick";render()});
+  on("#m-parse",()=>{const txt=$("#m-text").value;const list=parseMenu(txt);const nm=$("#m-name");if(nm)c.name=nm.value.trim();c.text=txt;
+    if(list.length<2){$("#m-msg").textContent=list.length?"只認出 1 項，再多貼一些，或照「品名 價格」一行一項。":"認不出品項和價格，試試照「品名 價格」一行一項。";return}
+    const learned=c.ocr?learnFixes(c.ocr,txt):[];c.ocr=null;
+    c.items=menuItems(list);if(c.place){MENUS[c.place.id]={name:c.place.n,items:list,at:Date.now()};saveMenus()}
+    c.editing=false;replan();render();toast(learned.length?`認出 ${list.length} 項，記住 ${learned.length} 個錯字的改法`:`認出 ${list.length} 項`)});
+  on("#m-forget",()=>{const ta=$("#m-text");if(ta)c.text=ta.value;OCR_LEARN={};saveLearned();render();toast("改過的錯字都忘掉了")});
+  on("#m-edit",()=>{c.editing=true;render()});
+  for(const id of ["#m-cam","#m-img"]){const f=$(id);if(f)f.onchange=()=>{const file=f.files&&f.files[0];f.value="";readMenuImage(file)}}
+  const ms=$("#m-search");if(ms)ms.addEventListener("click",()=>{const nm=$("#m-name");if(nm&&nm.value.trim()){c.name=nm.value.trim();ms.href=menuSearchUrl(c)}});
+  on("#m-again",()=>{const old=[...c.sel].sort().join();for(let k=0;k<8;k++){replan();if([...c.sel].sort().join()!==old)break}render(true)});
+  on("#m-ok",()=>{const sel=[...c.sel].map(i=>c.items[i]);if(!sel.length)return;
+    if(c.place){S.pw=S.pw||{};S.pw[c.place.id]=Math.min(3,(S.pw[c.place.id]||1)*1.3)}
+    learnAppetite(c,sel);
+    commit();toast(`好，${sel.length} 樣共 ${sel.reduce((a,x)=>a+x.p,0)} 元，用餐愉快`);view="pick";render()});
+  const b=$("#m-budget");if(b)b.onchange=()=>{c.budget=Math.max(30,Math.min(9999,Math.round(+b.value)||200));try{localStorage.setItem("whatToEat.budget",c.budget)}catch(e){}replan();render()};
+  const pp=$("#m-people");if(pp)pp.onchange=()=>{c.people=+pp.value;c.budget=Math.max(c.budget,c.people*120);replan();render()};
+  const mh=document.querySelector('[data-group="m-hunger"]');if(mh)mh.onclick=e=>{const b=e.target.closest("button");if(!b)return;setHunger(b.dataset.v);picks=[];replan();render()};
+  document.querySelectorAll("[data-mi]").forEach(x=>x.onclick=()=>{const i=+x.dataset.mi,y=scrollY;c.sel.has(i)?c.sel.delete(i):c.sel.add(i);c.noMain=false;render();scrollTo(0,y)})}
+
 /* ---------- views ---------- */
-function render(){
+function render(keepScroll){
+  const y0=scrollY;
   $("#tabs").hidden=!S.onboarded;
-  const tabOf=view==="add"?"recipes":view==="onboard"?"settings":view;
+  const tabOf=view==="add"?"recipes":view==="onboard"?"settings":view==="menu"?"pick":view;
   document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab===tabOf?"page":"false"));
   const app=$("#app");
   if(!S.onboarded||view==="onboard"){app.innerHTML=onboardView();bindOnboard();return}
@@ -831,8 +1938,9 @@ function render(){
   else if(view==="history"){app.innerHTML=historyView()}
   else if(view==="recipes"){app.innerHTML=recipesView();bindRecipes()}
   else if(view==="add"){app.innerHTML=addView();bindAdd()}
+  else if(view==="menu"&&menuCtx){app.innerHTML=menuView();bindMenu()}
   else {app.innerHTML=settingsView();bindSettings()}
-  window.scrollTo(0,0)}
+  window.scrollTo(0,keepScroll?y0:0)}
 
 function chipGroup(name,items,sel,multi,cls="",wrap="row"){return `<div class="${wrap}" data-group="${name}" data-multi="${multi?1:0}">${items.map(([v,l])=>`<button type="button" class="chip ${cls}" data-v="${v}" aria-pressed="${(multi?sel.includes(v):sel===v)}">${l}</button>`).join("")}</div>`}
 function catPicker(name,sel,cls){return `<div class="step" data-cat="${name}" style="gap:12px">${GROUPS.map(([g,items])=>`<div class="grp"><span>${g}</span>${chipGroup(name,Object.entries(items),sel,true,cls)}</div>`).join("")}</div>`}
@@ -874,36 +1982,81 @@ function pickView(){
   <div class="seg" id="mode"><button data-m="out" aria-pressed="${mode==="out"}">出去吃</button><button data-m="cook" aria-pressed="${mode==="cook"}">自己煮</button></div>
   ${chipGroup("meal",Object.entries(MEALS),meal,false)}
   <div><h3 style="margin-bottom:6px">想吃哪一種</h3>${chipGroup("kind",KINDS,kind,false,"","scroller")}</div>
-  ${g.on?`<div class="notice">最近 6 餐有 ${g.count} 餐比較重口味，這次先不推炸物和速食。</div>`:""}`;
-  if(STANDALONE&&mode==="out"&&outSrc==="near"){
-    const [pa,...palts]=placePicks;
-    const body=near.status!=="ready"?"":pa?placeHero(pa,palts)
-      :`<div class="card"><p class="empty">附近沒有符合條件的店。試試把範圍調大、「想吃哪一種」改回不限，或換個時段。</p></div>`;
-    return head+nearbyCard()+body+balanceBar()}
-  const toNear=STANDALONE&&mode==="out"?`<button class="btn line" id="to-near">改找附近真的有的店</button>`:"";
+  <label class="row" style="flex-wrap:nowrap;gap:10px"><span class="small" style="white-space:nowrap">指定類別</span><select id="cat" aria-label="指定類別"><option value="">交給系統決定</option>${GROUPS.map(([g,items])=>`<optgroup label="${g}">${Object.entries(items).map(([k,l])=>`<option value="${k}"${cat===k?" selected":""}>${l}</option>`).join("")}</optgroup>`).join("")}</select></label>
+  <form id="kw-form" class="row" style="flex-wrap:nowrap" role="search"><input type="text" id="kw" enterkeyhint="search" placeholder="想吃點特別的？例：辣 湯、海鮮、韓式、冰的" value="${esc(kw)}" style="flex:1" aria-label="用關鍵字找想吃的"><button class="btn ${kw?"line":"ghost"}" type="${kw?"button":"submit"}" id="kw-go" style="padding:8px 14px;white-space:nowrap">${kw?"清除":"找找看"}</button></form>
+  <div class="row" style="gap:10px;flex-wrap:nowrap"><span class="small" style="white-space:nowrap">今天</span>${chipGroup("hunger",HUNGER,hunger,false)}</div>
+  ${mode==="out"?`<div class="row" style="gap:10px;flex-wrap:nowrap"><span class="small" style="white-space:nowrap">一次推薦</span>${chipGroup("roll",[["type","一種類型"],["dish","一道菜"]],rollType?"type":"dish",false)}</div>`:""}
+  ${g.on&&!kw?`<div class="notice">最近 6 餐有 ${g.count} 餐比較重口味，這次先不推炸物和速食。</div>`:""}`;
+  let status="";
+  if(STANDALONE&&mode==="out"){
+    const waiting=near.status==="idle"||near.status==="locating"||near.status==="loading";
+    if(waiting||(near.status==="error"&&near.stage!=="places"&&!skipLoc))return head+atShopCard()+nearbyCard()+balanceBar();
+    status=near.status==="error"&&near.stage!=="places"?"":nearbyCard();
+    if(eatDish)return head+status+dishPlacesView(eatDish)+balanceBar()}
+  if(mode==="cook"&&cooking)return head+cookingView()+balanceBar();
+  const toNear=status;
   if(!STANDALONE&&mode==="out"&&(whereEdit||!whereSet))return head+whereCard();
   const whereRow=!STANDALONE&&mode==="out"?`<div class="row" style="justify-content:space-between"><span class="small">在「${esc(S.area)}」附近找</span><button class="btn line" id="where-edit" style="padding:6px 12px;font-size:14px">換地點</button></div>`:"";
+  if(!a&&cat&&!kw)return head+toNear+`<div class="card"><p class="empty">${mode==="cook"?"食譜":"菜單"}裡沒有${esc(CUISINES[cat])}的選項，或都被你的忌口排除了。</p></div>`+(mode==="out"?catPlacesHtml():"");
+  if(!a&&kw){const q=encodeURIComponent(kw+(mode==="out"&&!STANDALONE&&S.area?" "+S.area:""));
+    return head+toNear+`<div class="card"><p class="empty">${mode==="cook"?"食譜裡":"菜單裡"}找不到跟「${esc(kw)}」有關的。<br>換個說法試試，例如「辣」「湯」「日式」「清爽」，或直接打菜名。</p>
+    ${mode==="out"?`<a class="btn ghost" href="${esc(gmapSearch(kw))}" target="_blank" rel="noopener">在 Google 地圖搜尋「${esc(kw)}」</a>`:`<p class="small" style="margin:0">更多「${esc(kw)}」的做法：${searchLinks(kw).map(([l,u])=>`<a href="${u}" target="_blank" rel="noopener" style="color:var(--accent)">${l}</a>`).join("・")}</p>`}</div>`+kwPlacesHtml()}
   if(!a)return head+toNear+`<div class="card"><p class="empty">這個時段沒有符合條件的選項。換個時段、把「想吃哪一種」改回不限，或到「喜好」放寬限制看看。</p></div>`;
   const hero=`<article class="card hero" aria-live="polite">
-    <span class="label">${MEALS[meal]}就吃這個！</span>
+    <span class="label">${kw?`想吃「${esc(kw.length>8?kw.slice(0,8)+"…":kw)}」就吃這個！`:`${MEALS[meal]}就吃這個！`}</span>
     <div class="top-row"><div class="plate" aria-hidden="true">${icon(a)}</div><p class="name" id="hero-name">${esc(a.n)}</p></div>
     <div class="meta"><span class="tag">${catName(a.c)}</span>${meter(a.h)}${a.min?`<span>${a.min} 分鐘</span>`:""}${a.kcal?`<span>約 ${a.kcal} kcal</span>`:""}${a.mine?`<span class="tag">我的食譜</span>`:a.url?`<span class="tag">愛料理</span>`:""}</div>
+    ${a.isType&&a.members.length>1?`<p class="small" style="margin:0">像是：${a.members.slice(0,4).map(esc).join("、")}${a.members.length>4?"…":""}</p>`:""}
     <p class="why">${reason(a)}</p>
     ${a.ing&&a.ing.length?`<details><summary>看食材與做法 ▾</summary><h3 style="margin-top:10px">食材</h3><ul>${a.ing.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><h3 style="margin-top:10px">步驟</h3><ol>${a.st.map(x=>`<li>${esc(x)}</li>`).join("")}</ol></details>`:""}
     <div class="actions">
       <button class="btn primary ${mode==="cook"&&!a.url?"wide":""}" id="yes">${mode==="cook"?"就煮這個":"就吃這個"}</button>
-      ${mode==="out"?`<a class="btn ghost" href="${mapUrl(a)}" target="_blank" rel="noopener">附近哪裡有</a>`:a.url?`<a class="btn ghost" href="${esc(a.url)}" target="_blank" rel="noopener">看完整做法</a>`:""}
+      ${mode==="out"&&!STANDALONE?`<a class="btn ghost" href="${mapUrl(a)}" target="_blank" rel="noopener">附近哪裡有</a>`:mode==="cook"&&a.url?`<a class="btn ghost" href="${esc(a.url)}" target="_blank" rel="noopener">看完整做法</a>`:""}
       <button class="btn line" id="reroll">換一批</button>
       <button class="btn line" id="nope">不想吃這個</button>
     </div>
-    ${mode==="out"?`<p class="small" style="margin:0">「附近哪裡有」會開啟 Google 地圖，用你的手機定位找${S.area?"「"+esc(S.area)+"」附近":"附近"}的店。</p>`
+    ${mode==="out"&&STANDALONE?`<p class="small" style="margin:0">按「就吃這個」，會列出附近有賣的店。</p>`
+      :mode==="out"?`<p class="small" style="margin:0">「附近哪裡有」會開啟 Google 地圖，用你的手機定位找${S.area?"「"+esc(S.area)+"」附近":"附近"}的店。</p>`
       :`<p class="small" style="margin:0">更多「${esc(a.n)}」的做法：${searchLinks(a.n).map(([l,u])=>`<a href="${u}" target="_blank" rel="noopener" style="color:var(--accent)">${l}</a>`).join("・")}</p>`}
   </article>`;
   const altHtml=alts.length?`<div><h3 style="margin-bottom:8px">或者這些</h3><div class="alts">${alts.map((d,i)=>`<button class="alt" data-alt="${i+1}"><span class="mini" aria-hidden="true">${icon(d)}</span><b>${esc(d.n)}</b><span class="meta">${meter(d.h)}</span><span class="small">${catName(d.c)}${d.min?" · "+d.min+" 分鐘":""}</span></button>`).join("")}</div></div>`:"";
   const ai=mode==="cook"&&sampleFn?`<div class="card"><h2>冰箱裡有什麼？</h2>
     <label class="f"><span class="sub">寫下手邊的食材，讓 Claude 依你的口味和健康目標想一道菜。</span><textarea id="fridge" placeholder="例：雞蛋、高麗菜、豆腐、半包冷凍蝦仁"></textarea></label>
     <button class="btn ghost" id="ask">幫我想一道</button><div id="ai-out">${aiRecipe?aiHtml(aiRecipe):""}</div></div>`:"";
-  return head+toNear+whereRow+hero+altHtml+ai+balanceBar()}
+  return head+atShopCard()+toNear+whereRow+hero+altHtml+(mode==="out"?catPlacesHtml():"")+(kw&&mode==="out"?kwPlacesHtml():"")+ai+balanceBar()}
+/* already at a shop and can't decide: photograph its menu (or paste it) and let the app order */
+function atShopCard(){
+  if(mode!=="out")return "";
+  const sm='style="padding:8px 10px;font-size:15px;cursor:pointer;flex:1"';
+  return `<div class="card" style="gap:8px;padding:12px 14px">
+    <span><b style="font-family:var(--display)">到店了還不知道點什麼？</b> <span class="small">${canPhoto()?"拍菜單，幫你配好點什麼、多少錢":"貼上菜單，幫你配好點什麼、多少錢"}</span></span>
+    <div class="row" style="gap:8px;flex-wrap:nowrap">${canPhoto()?`<label class="btn primary" ${sm}>拍菜單<input type="file" id="shop-cam" accept="image/*" capture="environment" hidden></label>
+      <label class="btn line" ${sm}>選圖片<input type="file" id="shop-img" accept="image/*" hidden></label>
+      <button class="btn line" id="menu-free" ${sm}>貼文字</button>`:`<button class="btn primary" id="menu-free" ${sm}>貼菜單幫我配</button>`}</div>
+  </div>`}
+/* after "就吃這個": up to five nearby shops that sell it (shop name mentions the dish first, then same kind of food) */
+let eatDish=null,skipLoc=false;
+function dishPlacesView(d){
+  const list=near.status==="ready"?dishPlaces(d):[];
+  const rows=list.map((p,i)=>`<div class="card" style="gap:8px;padding:14px 16px">
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap;gap:10px"><b style="font-size:17px;min-width:0;overflow-wrap:anywhere">${esc(p.n)}</b><span class="small" style="white-space:nowrap">${fmtDist(p.dist)}</span></div>
+    <div class="meta">${p.hit?`<span class="tag">${dishWords(d).some(w=>p.n.includes(w))?`店名有「${esc(dishWords(d).find(w=>p.n.includes(w)))}」`:`符合「${esc(d.n)}」`}</span>`:`<span class="tag">同類型：${placeLabel(p)}</span>`}${p.rating?`<span>★ ${p.rating}（${p.reviews}）</span>`:""}${p.open===true?`<span class="tag">營業中</span>`:""}${p.fav?`<span class="tag">你收藏過</span>`:""}</div>
+    <div class="row"><a class="btn primary" href="${esc(navUrl(p))}" target="_blank" rel="noopener" data-go="${i}" style="padding:8px 14px;font-size:14px">帶我去</a><a class="btn line" href="${esc(infoUrl(p))}" target="_blank" rel="noopener" style="padding:8px 14px;font-size:14px">看評論和菜單</a><button class="btn line" data-menu="dish:${i}" style="padding:8px 14px;font-size:14px">${MENUS[p.id]?"用存好的菜單配":"貼菜單幫我配"}</button></div></div>`).join("");
+  return `<article class="card hero" aria-live="polite">
+    <span class="label">${MEALS[meal]}就吃這個！</span>
+    <div class="top-row"><div class="plate" aria-hidden="true">${icon(d)}</div><p class="name">${esc(d.n)}</p></div>
+    <div class="meta"><span class="tag">${catName(d.c)}</span>${meter(d.h)}</div>
+    <div class="actions"><a class="btn ghost" href="${esc(dishSearchUrl(d))}" target="_blank" rel="noopener">在 Google 地圖搜尋「${esc(d.q||d.n)}」</a><button class="btn line" id="eat-other">換一道</button></div>
+  </article>
+  <div><h3 style="margin-bottom:8px">${list.length?`附近吃得到的 ${list.length} 家`:"附近的店"}</h3>
+  ${list.length?`<div style="display:grid;gap:12px">${rows}</div>`
+    :`<div class="card"><p class="empty">${near.status==="ready"?`查到的店裡，看不出哪家有賣「${esc(d.n)}」。`:"附近的店還沒查到。"}<br>按上面的「在 Google 地圖搜尋」找找看。</p></div>`}
+  ${list.length?`<p class="small" style="margin:8px 0 0">${list.some(p=>!p.hit)?"標「同類型」的店不一定有這道菜。":""}店家資料沒有菜單，出發前可以先點「看評論和菜單」確認。${list.length<5?`想找更多，按上面的「在 Google 地圖搜尋」。`:""}</p>`:""}</div>`}
+function bindDishPlaces(){
+  const o=$("#eat-other");if(o)o.onclick=()=>{unlearn(eatDish);eatDish=null;picks=[];toast("好，這餐先不算，換一道");render()};
+  const list=eatDish?dishPlaces(eatDish):[];
+  document.querySelectorAll("[data-go]").forEach(a=>a.addEventListener("click",()=>{const p=list[+a.dataset.go];if(!p)return;
+    S.pw=S.pw||{};S.pw[p.id]=Math.min(3,(S.pw[p.id]||1)*1.3);commit()}))}
 /* claude.ai version can't read GPS, so it asks once per visit where you are, then searches Google Maps around there */
 let whereSet=false,whereEdit=false;
 function whereCard(){return `<div class="card">
@@ -922,17 +2075,33 @@ function aiHtml(r){return `<div class="card" style="padding:0;gap:8px"><h2>${esc
   <h3>食材</h3><ul>${(r.ingredients||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
   <h3>步驟</h3><ol>${(r.steps||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>
   <button class="btn primary" id="ai-yes">就煮這個</button></div>`}
+function bindMenuButtons(){document.querySelectorAll("[data-menu]").forEach(b=>b.onclick=()=>{const[src,i]=b.dataset.menu.split(":");
+  const list=src==="cat"?catPlaces():src==="kw"?kwPlaces():eatDish?dishPlaces(eatDish):[];const pl=list[+i];if(pl)openMenu(pl)})}
 function bindPick(){
-  $("#mode").onclick=e=>{const b=e.target.closest("button");if(!b)return;mode=b.dataset.m;picks=[];render()};
-  document.querySelector('[data-group="meal"]').onclick=e=>{const b=e.target.closest("button");if(!b)return;meal=b.dataset.v;picks=[];if(near.status==="ready")drawPlaces();render()};
-  document.querySelector('[data-group="kind"]').onclick=e=>{const b=e.target.closest("button");if(!b)return;kind=b.dataset.v;picks=[];if(near.status==="ready")drawPlaces();render()};
+  const kf=$("#kw-form"),ki=$("#kw");
+  if(kf){kf.onsubmit=e=>{e.preventDefault();const v=ki.value.trim().slice(0,40);if(!v){ki.focus();return}kw=v;picks=[];eatDish=null;render()};
+    if(kw)$("#kw-go").onclick=()=>{kw="";picks=[];render()}}
+  const hg=document.querySelector('[data-group="hunger"]');if(hg)hg.onclick=e=>{const b=e.target.closest("button");if(!b)return;setHunger(b.dataset.v);picks=[];eatDish=null;render()};
+  const rl=document.querySelector('[data-group="roll"]');if(rl)rl.onclick=e=>{const b=e.target.closest("button");if(!b)return;rollType=b.dataset.v==="type";try{localStorage.setItem("whatToEat.roll",rollType?"type":"dish")}catch(x){}picks=[];eatDish=null;render()};
+  const cs=$("#cat");if(cs)cs.onchange=()=>{cat=cs.value;picks=[];eatDish=null;render()};
+  const mf=$("#menu-free");if(mf)mf.onclick=()=>openMenu(null);
+  for(const id of ["#shop-cam","#shop-img"]){const f=$(id);if(f)f.onchange=()=>{const file=f.files&&f.files[0];f.value="";if(!file)return;openMenu(null);readMenuImage(file)}}
+  document.querySelectorAll("[data-menu]").forEach(b=>b.onclick=()=>{const[src,i]=b.dataset.menu.split(":");
+    const list=src==="cat"?catPlaces():src==="kw"?kwPlaces():eatDish?dishPlaces(eatDish):[];const pl=list[+i];if(pl)openMenu(pl)});
+  $("#mode").onclick=e=>{const b=e.target.closest("button");if(!b)return;mode=b.dataset.m;picks=[];eatDish=null;render()};
+  document.querySelector('[data-group="meal"]').onclick=e=>{const b=e.target.closest("button");if(!b)return;meal=b.dataset.v;picks=[];eatDish=null;render()};
+  document.querySelector('[data-group="kind"]').onclick=e=>{const b=e.target.closest("button");if(!b)return;kind=b.dataset.v;picks=[];eatDish=null;render()};
   bindNearby();
-  if(STANDALONE&&mode==="out"&&outSrc==="near"){const rr=$("#reroll");if(rr)rr.onclick=shuffle;setTimeout(autoNear,0);return}
+  if(STANDALONE&&mode==="out"){setTimeout(autoNear,0);if(eatDish){bindDishPlaces();bindMenuButtons();return}}
+  if(mode==="cook"&&cooking){bindCooking();return}
   bindWhere();const we=$("#where-edit");if(we)we.onclick=()=>{whereEdit=true;render()};
   const a=picks[0];if(!a||!$("#yes"))return;
-  $("#yes").onclick=()=>{learn(a,"yes");toast("記下了：「"+a.n+"」，下次會更懂你");picks=[];render()};
+  $("#yes").onclick=()=>{learn(a,"yes");picks=[];
+    if(mode==="cook"){startCooking({id:a.id,t:a.t||[],n:a.n,c:a.c,f:a.f,h:a.h,min:a.min,kcal:a.kcal,ing:a.ing||[],st:a.st||[],url:a.url||""});toast("記下了，照著煮吧！");render();return}
+    if(STANDALONE&&mode==="out"){eatDish=a;toast("好，幫你找附近有賣的店");render();return}
+    toast("記下了：「"+a.n+"」，下次會更懂你");render()};
   $("#reroll").onclick=shuffle;
-  $("#nope").onclick=()=>{learn(a,"no");toast("好，之後少推這個");picks.shift();if(picks.length<2)draw();render()};
+  $("#nope").onclick=()=>{learn(a,"no");toast("好，之後少推這個");picks.shift();if(picks.length<2)draw();render(true)};
   document.querySelectorAll("[data-alt]").forEach(b=>b.onclick=()=>{const i=+b.dataset.alt;[picks[0],picks[i]]=[picks[i],picks[0]];render()});
   const ask=$("#ask");if(ask)ask.onclick=askClaude;
   const ay=$("#ai-yes");if(ay)ay.onclick=aiYes}
@@ -940,16 +2109,43 @@ function bindPick(){
 let spinning=false;
 function shuffle(){
   if(spinning)return;
-  const placeMode=STANDALONE&&mode==="out"&&outSrc==="near";
+  const placeMode=false;
   if(placeMode)drawPlaces();else draw();
-  const el=$("#hero-name"),p=placeMode?placePool():pool();
-  if(!el||!p.length||matchMedia("(prefers-reduced-motion: reduce)").matches){render();return}
+  const el=$("#hero-name"),p=placeMode?placePool():typeMode()?buildTypes(pool()):pool();
+  if(!el||!p.length||matchMedia("(prefers-reduced-motion: reduce)").matches){render(true);return}
   spinning=true;el.classList.add("spin");let n=0;
   const tick=()=>{el.textContent=p[Math.floor(Math.random()*p.length)].n;
-    if(++n<9)setTimeout(tick,50+n*12);else{spinning=false;render()}};
+    if(++n<9)setTimeout(tick,50+n*12);else{spinning=false;render(true)}};
   tick()}
+/* the recipe you chose stays on screen while you cook (also after reopening the app, for 12 hours) */
+const COOK_KEY="whatToEat.cooking";
+let cooking=null;try{const c=JSON.parse(localStorage.getItem(COOK_KEY)||"null");if(c&&Date.now()-c.at<12*36e5)cooking=c}catch(e){}
+if(cooking)mode="cook";  // reopening the app mid-cook lands back on the recipe
+function saveCooking(){try{cooking?localStorage.setItem(COOK_KEY,JSON.stringify(cooking)):localStorage.removeItem(COOK_KEY)}catch(e){}}
+function startCooking(r){cooking={...r,at:Date.now(),done:[]};saveCooking()}
+function cookingView(){const r=cooking,done=new Set(r.done||[]);
+  const li=(arr,pre)=>arr.map((x,i)=>`<li data-ck="${pre}${i}" class="${done.has(pre+i)?"done":""}">${esc(x)}</li>`).join("");
+  return `<article class="card hero" aria-live="polite">
+    <span class="label">今天煮這個</span>
+    <div class="top-row"><div class="plate" aria-hidden="true">${icon(r)}</div><p class="name">${esc(r.n)}</p></div>
+    <div class="meta">${r.c&&CUISINES[r.c]?`<span class="tag">${catName(r.c)}</span>`:""}${r.h?meter(r.h):""}${r.min?`<span>${r.min} 分鐘</span>`:""}${r.kcal?`<span>約 ${r.kcal} kcal</span>`:""}</div>
+    ${r.ing.length?`<div><h3>食材</h3><ul class="cooklist">${li(r.ing,"i")}</ul></div>`:""}
+    ${r.st.length?`<div><h3>步驟</h3><ol class="cooklist">${li(r.st,"s")}</ol></div>`:""}
+    ${!r.ing.length&&!r.st.length?`<p class="small" style="margin:0">這道沒有附做法，可以從下面的連結找。</p>`:""}
+    <p class="small" style="margin:0">點一下食材或步驟可以劃掉，方便邊煮邊看。</p>
+    ${r.url?`<a class="btn ghost" href="${esc(r.url)}" target="_blank" rel="noopener">看完整做法</a>`:""}
+    <p class="small" style="margin:0">更多「${esc(r.n)}」的做法：${searchLinks(r.n).map(([l,u])=>`<a href="${u}" target="_blank" rel="noopener" style="color:var(--accent)">${l}</a>`).join("・")}</p>
+    <div class="actions"><button class="btn primary" id="cook-done">煮好了</button><button class="btn line" id="cook-other">改煮別的</button></div>
+  </article>`}
+function bindCooking(){
+  document.querySelectorAll("[data-ck]").forEach(el=>el.onclick=()=>{const k=el.dataset.ck,d=cooking.done||(cooking.done=[]);const i=d.indexOf(k);
+    i>=0?d.splice(i,1):d.push(k);el.classList.toggle("done",i<0);saveCooking()});
+  $("#cook-done").onclick=()=>{cooking=null;saveCooking();toast("辛苦了，開動吧！");render()};
+  $("#cook-other").onclick=()=>{unlearn(cooking);cooking=null;saveCooking();picks=[];toast("好，這餐先不算，換一道");render()}}
 function aiYes(){const r=aiRecipe;if(!r)return;const h=Math.max(1,Math.min(5,Math.round(Number(r.health))||3));
-  S.history.push({id:"ai",n:r.name||"自創料理",c:"home",h,mode:"cook",meal,t:Date.now()});commit();toast("記下了！");aiRecipe=null;picks=[];render()}
+  S.history.push({id:"ai",n:r.name||"自創料理",c:"home",h,mode:"cook",meal,t:Date.now()});commit();
+  startCooking({id:"ai",n:r.name||"自創料理",c:"",h,min:Math.round(+r.minutes)||null,kcal:Math.round(+r.kcal)||null,ing:(r.ingredients||[]).map(String),st:(r.steps||[]).map(String),url:""});
+  toast("記下了，照著煮吧！");aiRecipe=null;picks=[];render()}
 let askCtl=null;
 async function askClaude(){
   const btn=$("#ask"),out=$("#ai-out"),fridge=$("#fridge").value.trim();
@@ -998,6 +2194,8 @@ function settingsView(){
     <div><h3>不想吃</h3><div class="row" style="margin-top:6px">${tag(S.dislikes,CUISINES)}</div></div>
     <div><h3>飲食限制</h3><div class="row" style="margin-top:6px">${tag(S.avoid.map(a=>a==="葷"?"吃素":"不吃"+a))}</div></div>
     <div><h3>辣度 / 目標</h3>${{no:"不吃辣",ok:"微辣",love:"愛吃辣"}[S.spicy]}・${{balance:"均衡",lean:"減脂",muscle:"增肌"}[S.goal]}</div>
+    <div><h3>食量</h3><div style="margin-top:6px">${chipGroup("appetite",[["0.75","小鳥胃"],["1","一般"],["1.3","大胃王"]],appetite()<0.85?"0.75":appetite()>1.2?"1.3":"1",false)}</div>
+      <p class="small" style="margin:6px 0 0">目前推測：${appetiteLabel(appetite())}（${Math.round(appetite()*100)}%）。用「貼菜單幫我配」點餐時，會照你實際點的多寡慢慢調整。</p></div>
     <button class="btn ghost" id="edit">修改喜好</button>
   </div>
   <div class="card">
@@ -1005,6 +2203,13 @@ function settingsView(){
     <p class="small" style="margin:0">${STANDALONE?"定位不到的時候，可以改用這個地點找附近的店。":"「附近哪裡有」會把這個地點帶進 Google 地圖搜尋。"}</p>
   </div>
   ${STANDALONE?standaloneSettings():""}
+  ${STANDALONE?`<div class="card">
+    <h3>Claude 看菜單（選用）</h3>
+    <p class="small" style="margin:0">設定好之後，拍菜單會先請 Claude 看照片，排版複雜的海報、字很小的菜單會準很多；連不上時自動改用手機自己辨識。需要你自己架的辨識服務（見專案裡的 ai-proxy 資料夾），每張照片會用到你的 Claude API 額度。</p>
+    <label class="f">服務網址<input type="url" id="ai-url" value="${esc(LS(AI_URL_KEY)||"")}" placeholder="https://xxx.workers.dev" autocomplete="off" spellcheck="false"></label>
+    <label class="f">通行碼<input type="password" id="ai-code" value="${esc(LS(AI_CODE_KEY)||"")}" autocomplete="off"></label>
+    <p class="small" style="margin:0">網址和通行碼只存在這台裝置，不會進備份檔。</p>
+  </div>`:""}
   <div class="card">
     <h3>資料</h3>
     <p class="small" style="margin:0">${dbRef?"喜好存在你的 Claude 帳號裡，只有你看得到，換手機也會跟著走。":"喜好存在這台裝置的瀏覽器裡。"}</p>
@@ -1017,8 +2222,12 @@ function settingsView(){
   </div>`}
 function bindSettings(){
   $("#edit").onclick=()=>{view="onboard";render()};
+  const ap=document.querySelector('[data-group="appetite"]');if(ap)ap.onclick=e=>{const b=e.target.closest("button");if(!b)return;S.appetite=+b.dataset.v;commit();toast("食量設成「"+b.textContent+"」");render()};
   const ar=$("#area");ar.onchange=()=>{S.area=ar.value.trim();commit();toast("地點已更新")};
   if(STANDALONE)bindStandaloneSettings();
+  const au=$("#ai-url"),ac=$("#ai-code");
+  if(au)au.onchange=()=>{const v=au.value.trim();if(v&&!/^https:\/\/\S+$/.test(v)){toast("網址要以 https:// 開頭");return}LS(AI_URL_KEY,v||null);toast(v?"已設定 Claude 辨識服務":"已關閉 Claude 辨識")};
+  if(ac)ac.onchange=()=>{LS(AI_CODE_KEY,ac.value||null);toast("通行碼已更新")};
   const se=$("#s-export");if(se)se.onclick=exportMine;
   const si=$("#s-import");si.onchange=()=>si.files[0]&&importFile(si.files[0],"#s-import-msg");
   $("#reset").onclick=()=>{if(!resetArmed){resetArmed=true;render();setTimeout(()=>{if(resetArmed){resetArmed=false;if(view==="settings")render()}},4000);return}
@@ -1136,7 +2345,7 @@ async function removeMine(id){
 let dlFn=null;
 (async()=>{try{dlFn=await claude.use("downloads");if(dlFn&&view==="recipes")render()}catch(e){}})();
 /* backup file = my recipes + taste preferences + meal history; the same file imports into either version */
-const PREF_KEYS=["likes","dislikes","spicy","avoid","goal","area","radius","cw","dw","tw","fw","pw"];
+const PREF_KEYS=["likes","dislikes","spicy","avoid","goal","area","radius","cw","dw","tw","fw","pw","appetite"];
 async function exportMine(ev){
   const btn=ev&&ev.currentTarget;if(btn)btn.disabled=true;
   const d=new Date(),stamp=d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0");
@@ -1145,6 +2354,15 @@ async function exportMine(ev){
   const prefs={};for(const k of PREF_KEYS)prefs[k]=S[k];
   const data=JSON.stringify({app:"今天吃什麼",version:2,exportedAt:d.toISOString(),count:recipes.length,recipes,prefs,history:S.history},null,2);
   const name=`今天吃什麼備份-${stamp}.json`,done=`匯出了 ${recipes.length} 道食譜、口味喜好和 ${S.history.length} 筆紀錄`;
+  if(NATIVE){  // Android app: browser downloads don't work inside the app, so save to Documents, or hand it to the share sheet
+    const P=window.Capacitor.Plugins;
+    try{await P.Filesystem.writeFile({path:name,data,directory:"DOCUMENTS",encoding:"utf8"});
+      toast(done+"，存在手機的「Documents」資料夾")}
+    catch(e){
+      try{const w=await P.Filesystem.writeFile({path:name,data,directory:"CACHE",encoding:"utf8"});
+        await P.Share.share({title:name,files:[w.uri],dialogTitle:"把備份存到哪裡？"});toast(done)}
+      catch(e2){toast(/cancel/i.test(String(e2&&e2.message))?"沒有存檔":"存檔失敗，再試一次")}}
+    if(btn)btn.disabled=false;return}
   if(!dlFn){  // standalone web app: a normal browser download works here
     const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));
     a.download=name;document.body.appendChild(a);a.click();
@@ -1166,18 +2384,18 @@ function cleanPrefs(p,hist){
   return {likes:cats(p.likes),dislikes:cats(p.dislikes),spicy:["no","ok","love"].includes(p.spicy)?p.spicy:null,
     avoid:Array.isArray(p.avoid)?p.avoid.filter(v=>["牛","豬","海鮮","葷"].includes(v)):[],goal:["balance","lean","muscle"].includes(p.goal)?p.goal:null,
     area:typeof p.area==="string"?p.area.slice(0,60):"",radius:[500,1000,2000].includes(+p.radius)?+p.radius:null,
-    cw,dw:wts(p.dw,.1,3),tw,fw,pw:wts(p.pw,.1,3),history:h}}
+    cw,dw:wts(p.dw,.1,3),tw,fw,pw:wts(p.pw,.1,3),appetite:isFinite(+p.appetite)&&+p.appetite>0?Math.min(1.6,Math.max(.6,+p.appetite)):null,history:h}}
 function applyPrefs(p,fresh){
   const mergeW=(a,b)=>{const r={...a};for(const[k,v]of Object.entries(b))r[k]=k in a?Math.sqrt(a[k]*v):v;return r};
   const seen=new Set(S.history.map(x=>x.id+"@"+x.t));
   const history=S.history.concat(p.history.filter(x=>!seen.has(x.id+"@"+x.t))).sort((a,b)=>a.t-b.t).slice(-300);
   if(fresh){Object.assign(S,{likes:p.likes,dislikes:p.dislikes,spicy:p.spicy||"ok",avoid:p.avoid,goal:p.goal||"balance",area:p.area||S.area,radius:p.radius||1000,
-    cw:p.cw,dw:p.dw,tw:p.tw,fw:p.fw,pw:p.pw,history,onboarded:true})}
+    cw:p.cw,dw:p.dw,tw:p.tw,fw:p.fw,pw:p.pw,appetite:p.appetite||1,history,onboarded:true})}
   else{
     const dislikes=[...new Set([...S.dislikes,...p.dislikes])].filter(k=>!S.likes.includes(k));
     Object.assign(S,{likes:[...new Set([...S.likes,...p.likes])].filter(k=>!dislikes.includes(k)),dislikes,
       avoid:[...new Set([...S.avoid,...p.avoid])],area:S.area||p.area,
-      cw:mergeW(S.cw,p.cw),dw:mergeW(S.dw,p.dw),tw:mergeW(S.tw,p.tw),fw:mergeW(S.fw,p.fw),pw:mergeW(S.pw||{},p.pw),history})}
+      cw:mergeW(S.cw,p.cw),dw:mergeW(S.dw,p.dw),tw:mergeW(S.tw,p.tw),fw:mergeW(S.fw,p.fw),pw:mergeW(S.pw||{},p.pw),appetite:p.appetite?Math.sqrt((S.appetite||1)*p.appetite):S.appetite||1,history})}
   commit()}
 let addMode="manual",draft=null,delArmed=null,openId=null;
 const emptyDraft=()=>({n:"",c:"tw_rice",m:"ld",f:"其他",t:[],h:3,min:"",ing:"",st:"",url:""});
@@ -1407,7 +2625,9 @@ async function importRecipes(arr,msg,quiet){
 $("#tabs").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;view=b.dataset.tab;resetArmed=false;delArmed=null;render()});
 render();
 /* standalone web app: cache the app shell so it opens offline and installs to the home screen */
-if(STANDALONE&&"serviceWorker"in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{});
+if(STANDALONE&&!NATIVE&&"serviceWorker"in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register("sw.js").catch(()=>{});
+  // the first time the offline helper takes over, open the page once more so it runs isolated (menu reading can then use several cores); once per session at most
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{try{if(!self.crossOriginIsolated&&!sessionStorage.getItem("whatToEat.iso")){sessionStorage.setItem("whatToEat.iso","1");location.reload()}}catch(e){}})}
 </script>
 
 </body>
